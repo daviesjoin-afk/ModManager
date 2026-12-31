@@ -22,8 +22,8 @@
 
 前往本仓库右侧 **[Releases](https://github.com/daviesjoin-afk/ModManager/releases)** 页面下载最新版本：
 
-- **`Star_Modmanager-Setup-1.1.1.exe`（推荐 · 标准安装版）**：支持自定义安装目录、创建桌面快捷方式与自动注册 `nxm://` 协议。
-- **`Star_Modmanager-1.1.1-Portable.exe`（免安装便携版）**：单文件双击即用，同样会在启动时自动注册 `nxm://` 协议。
+- **`Star_Modmanager-Setup-1.1.2.exe`（推荐 · 标准安装版）**：支持自定义安装目录、创建桌面快捷方式与自动注册 `nxm://` 协议。
+- **`Star_Modmanager-1.1.2-Portable.exe`（免安装便携版）**：单文件双击即用，同样会在启动时自动注册 `nxm://` 协议。
 
 ---
 
@@ -79,6 +79,7 @@
   - BepInEx 预加载补丁（`*Patcher*.dll` / `*.mm.dll` / `.cfg`）→ 自动归位至 **`/BepInEx/patchers`**、**`/BepInEx/monomod`** 或 **`/BepInEx/config`**；
   - Unreal Engine `.pak` / UE4SS 核心与 Lua 模组 → 自动归位至 **`~mods`** 或 **`Binaries/Win64/Mods/`**；
   - 星露谷 SMAPI Mod（自动识别 `manifest.json` 的 `UniqueID`）→ 自动套独立子目录放入 **`/Mods/<Mod名>/`**。
+  - 详情面板的 **「部署目标目录」** 只是**可选覆盖项**：默认显示绿色「已自动归位，无需手动设置」，不会要求你手填；只有特殊 Mod 需要改目录时才点预设或填自定义子目录，并点「恢复自动识别」可随时还原。
 - **FOMOD 与多版本可选分支向导**：当压缩包内包含标准 `fomod/ModuleConfig.xml` 或多个可选版本文件夹（如 `00 Core`、`01 2K`、`02 4K`）时，自动弹出可视化单选/多选配置向导，勾选后自动组合安装。
 - **独立官方安装脚本识别**：若下载的是 SMAPI（`install on Windows.bat`）或 `setup.exe` 等独立加载器安装包，会自动弹出向导提示并支持一键启动官方安装程序。
 
@@ -186,8 +187,8 @@ npm run pack:exe
 ```
 
 打包产物输出至 `release/` 目录：
-- `release/Star_Modmanager-Setup-1.1.1.exe`（NSIS 安装版）
-- `release/Star_Modmanager-1.1.1-Portable.exe`（免安装便携版）
+- `release/Star_Modmanager-Setup-1.1.2.exe`（NSIS 安装版）
+- `release/Star_Modmanager-1.1.2-Portable.exe`（免安装便携版）
 - `release/win-unpacked/Star_Modmanager.exe`（绿色解压直开版）
 
 ## 技术栈

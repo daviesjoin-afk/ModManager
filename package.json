@@ -1,6 +1,6 @@
 {
   "name": "star-modmanager",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "author": "Star_Modmanager",
   "description": "Star_Modmanager — 通用多游戏沉浸式 Mod 管理器，支持在线浏览、一键安全安装与内置热更新",
   "main": "dist-electron/main.cjs",
@@ -15,7 +15,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "release:win": "npm run build && electron-builder --win --publish always",
-    "test:update": "node --test scripts/update-regression.test.mjs scripts/description-regression.test.mjs scripts/preflight-regression.test.mjs"
+    "test:update": "node --test scripts/update-regression.test.mjs scripts/description-regression.test.mjs scripts/preflight-regression.test.mjs scripts/target-dir-regression.test.mjs"
   },
   "build": {
     "appId": "com.star.modmanager",

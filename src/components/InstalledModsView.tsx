@@ -829,7 +829,7 @@ export const InstalledModsView: React.FC<InstalledModsViewProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <h4 className="text-[12.5px] font-semibold text-[#0D0D0D] flex items-center gap-1.5">
                   <FolderInput className="w-3.5 h-3.5 text-[#52525B]" />
-                  <span>部署目标目录（指定生效路径）</span>
+                  <span>部署目标目录（可选 · 默认自动识别）</span>
                 </h4>
                 {selectedMod.targetSubdirOverride !== undefined &&
                   selectedMod.targetSubdirOverride !== null && (
@@ -844,22 +844,72 @@ export const InstalledModsView: React.FC<InstalledModsViewProps> = ({
                   )}
               </div>
 
+              {(() => {
+                const autoTarget = selectedMod.autoBaseSubdir ?? '';
+                const isAuto =
+                  selectedMod.targetSubdirOverride === undefined ||
+                  selectedMod.targetSubdirOverride === null;
+                const effective = isAuto ? autoTarget : selectedMod.targetSubdirOverride ?? '';
+                return (
+                  <div
+                    className={`rounded-xl px-2.5 py-1.5 text-[11.5px] leading-relaxed border ${
+                      isAuto
+                        ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
+                        : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <Check className="w-3 h-3 shrink-0" />
+                      <span>
+                        {isAuto ? '已自动归位，无需手动设置：' : '当前手动指定：'}
+                      </span>
+                      <span className="font-mono-data font-semibold break-all">
+                        {effective ? `${effective}/` : '游戏根目录 (/)'}
+                      </span>
+                    </div>
+                    {selectedMod.autoRouteNote && (
+                      <div className="mt-0.5 text-[10.5px] opacity-80 break-words">
+                        {selectedMod.autoRouteNote}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               <div className="flex flex-wrap gap-1.5">
                 {enginePreset.quickTargetDirs.map((preset) => {
-                  const isCurrent = selectedMod.targetSubdirOverride === preset.subdir;
+                  const autoBase = selectedMod.autoBaseSubdir ?? '';
+                  const isOverridden =
+                    selectedMod.targetSubdirOverride !== undefined &&
+                    selectedMod.targetSubdirOverride !== null;
+                  const isCurrent = isOverridden && selectedMod.targetSubdirOverride === preset.subdir;
+                  const isAutoTarget = !isOverridden && preset.subdir === autoBase;
                   return (
                     <button
                       key={preset.label}
                       type="button"
                       disabled={savingTargetDir}
-                      onClick={() => handleApplyTargetSubdir(selectedMod.id, preset.subdir)}
+                      title={
+                        preset.subdir === autoBase
+                          ? '与自动识别结果一致，保持自动即可'
+                          : `强制改为 ${preset.subdir || '游戏根目录'}`
+                      }
+                      onClick={() =>
+                        handleApplyTargetSubdir(
+                          selectedMod.id,
+                          preset.subdir === autoBase ? null : preset.subdir
+                        )
+                      }
                       className={`btn-tactile px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer border ${
                         isCurrent
                           ? 'bg-[#0D0D0D] border-[#0D0D0D] text-white'
-                          : 'bg-[#F4F4F5] border-transparent text-[#52525B] hover:text-[#0D0D0D] hover:bg-[#E4E4E7]'
+                          : isAutoTarget
+                            ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#047857]'
+                            : 'bg-[#F4F4F5] border-transparent text-[#52525B] hover:text-[#0D0D0D] hover:bg-[#E4E4E7]'
                       }`}
                     >
                       {preset.label}
+                      {isAutoTarget ? ' · 自动' : ''}
                     </button>
                   );
                 })}
@@ -870,7 +920,7 @@ export const InstalledModsView: React.FC<InstalledModsViewProps> = ({
                   type="text"
                   value={customSubdirInput}
                   onChange={(e) => setCustomSubdirInput(e.target.value)}
-                  placeholder="自定义子目录（留空为游戏根目录）"
+                  placeholder="自定义子目录（留空 = 游戏根目录；自动识别时无需填写）"
                   className="flex-1 h-8 px-3 rounded-xl bg-[#F4F4F5] focus:bg-white border border-transparent focus:border-[#D4D4D8] font-mono-data text-[11.5px] text-[#0D0D0D] placeholder:text-[#9CA3AF]"
                 />
                 <button
