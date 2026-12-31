@@ -28,6 +28,15 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Verify update.json matches package.json
+        shell: powershell
+        run: |
+          $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+          $upd = Get-Content update.json -Raw | ConvertFrom-Json
+          if ($pkg.version -ne $upd.version) {
+            throw "update.json version $($upd.version) != package.json version $($pkg.version)"
+          }
+
       - name: Regression tests
         run: npm run test:update
 

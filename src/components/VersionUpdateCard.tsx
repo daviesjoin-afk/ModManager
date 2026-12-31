@@ -375,7 +375,8 @@ export const VersionUpdateCard: React.FC<VersionUpdateCardProps> = ({
 
           <p className="text-[11.5px] text-[#71717A] leading-relaxed">
             点击「立即重新安装」后，安装程序会自动拉起并覆盖安装当前版本，安装向导完成时自动重新启动
-            Star_Modmanager；你的游戏库、Mod 暂存仓库与设置都保存在用户数据目录，不会被覆盖。
+            Star_Modmanager；你的游戏库、Mod 暂存仓库与设置都保存在用户数据目录，不会被覆盖。下载会先并发测速
+            ghproxy.net / gh-proxy.com 等国内镜像，再断点续传，GitHub 直连不通也能装。
           </p>
         </div>
       )}

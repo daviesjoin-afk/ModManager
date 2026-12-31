@@ -24,12 +24,22 @@ import type {
 
 const DEFAULT_REPO = 'daviesjoin-afk/ModManager';
 const CHECK_CACHE_MS = 15 * 60 * 1000;
+/**
+ * 国内可达性实测：ghproxy.net / gh-proxy.com 可代理 release 资源；
+ * gh-proxy.com 还能代理 api.github.com 与 raw.githubusercontent.com。
+ * 这里按「镜像优先、直连兜底」排序，实际下载前还会并发测速重排。
+ */
 const DOWNLOAD_MIRRORS = [
-  '',
   'https://ghproxy.net/',
   'https://gh-proxy.com/',
+  'https://github.moeyy.xyz/',
+  'https://ghfast.top/',
+  '',
   'https://mirror.ghproxy.com/',
 ];
+
+const API_MIRROR_PREFIXES = ['https://gh-proxy.com/'];
+const RAW_MIRROR_PREFIXES = ['https://gh-proxy.com/', 'https://ghproxy.net/'];
 
 export interface AppUpdaterHooks {
   onProgress?: (progress: AppUpdateProgress) => void;
@@ -115,6 +125,164 @@ export class AppUpdater {
     this.hooks.onProgress?.({ ...this.progress });
   }
 
+
+  private async fetchText(
+    url: string,
+    init?: RequestInit & { timeoutMs?: number }
+  ): Promise<string | null> {
+    try {
+      const res = await smartFetch(url, { ...init, timeoutMs: init?.timeoutMs ?? 12000 });
+      if (!res.ok) return null;
+      return await res.text();
+    } catch {
+      return null;
+    }
+  }
+
+  private async fetchJson(
+    url: string,
+    init?: RequestInit & { timeoutMs?: number }
+  ): Promise<Record<string, unknown> | null> {
+    const text = await this.fetchText(url, init);
+    if (!text) return null;
+    try {
+      const parsed = JSON.parse(text);
+      return parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private remember(info: AppUpdateInfo): AppUpdateInfo {
+    this.cache = { at: Date.now(), info };
+    if (!info.error) this.lastInfo = info;
+    return info;
+  }
+
+  private buildFromApi(
+    payload: unknown,
+    base: AppUpdateInfo,
+    repo: string
+  ): AppUpdateInfo | null {
+    const rawList = Array.isArray(payload) ? payload : [payload];
+    const release = rawList.find((item) => {
+      if (!item || typeof item !== 'object') return false;
+      const r = item as { draft?: boolean; prerelease?: boolean; tag_name?: string };
+      return !r.draft && !r.prerelease && Boolean(r.tag_name);
+    }) as
+      | {
+          tag_name?: string;
+          name?: string;
+          body?: string;
+          html_url?: string;
+          published_at?: string;
+          assets?: Array<{ name?: string; browser_download_url?: string; size?: number }>;
+        }
+      | undefined;
+
+    if (!release || !release.tag_name) return null;
+
+    const assets = Array.isArray(release.assets) ? release.assets : [];
+    const setupAsset = pickAsset(assets, [
+      /Setup.*\.exe$/i,
+      /Installer.*\.exe$/i,
+      /Star_Modmanager.*\.exe$/i,
+    ]);
+    const portableAsset = pickAsset(assets, [/Portable.*\.exe$/i]);
+    const latestVersion = normalizeVersion(release.tag_name);
+
+    return {
+      ...base,
+      latestVersion,
+      hasUpdate: compareVersions(latestVersion, this.currentVersion) > 0,
+      tagName: release.tag_name,
+      releaseName: release.name || release.tag_name,
+      releaseNotes: release.body || '',
+      publishedAt: release.published_at || '',
+      htmlUrl: release.html_url || `https://github.com/${repo}/releases/tag/${release.tag_name}`,
+      setupAsset,
+      portableAsset,
+    };
+  }
+
+  /** 仓库根目录的 update.json：不经过 GitHub API，国内镜像/jsDelivr 都能取到 */
+  private buildFromManifest(
+    manifest: Record<string, unknown>,
+    base: AppUpdateInfo,
+    repo: string
+  ): AppUpdateInfo | null {
+    const version = normalizeVersion(String(manifest.version || manifest.tag || ''));
+    const tag = String(manifest.tag || `v${version}`);
+    if (!version || !tag) return null;
+
+    const makeAsset = (name: unknown, size: unknown): AppUpdateAssetInfo | undefined => {
+      if (typeof name !== 'string' || !name.trim()) return undefined;
+      return {
+        name,
+        url: `https://github.com/${repo}/releases/download/${tag}/${name}`,
+        size: Number(size) || 0,
+      };
+    };
+
+    return {
+      ...base,
+      latestVersion: version,
+      hasUpdate: compareVersions(version, this.currentVersion) > 0,
+      tagName: tag,
+      releaseName: String(manifest.name || `Star_Modmanager ${tag}`),
+      releaseNotes: String(manifest.notes || ''),
+      publishedAt: String(manifest.publishedAt || ''),
+      htmlUrl: `https://github.com/${repo}/releases/tag/${tag}`,
+      setupAsset: makeAsset(manifest.setup, manifest.setupSize),
+      portableAsset: makeAsset(manifest.portable, manifest.portableSize),
+    };
+  }
+
+  /** GitHub Releases Atom 源：无 API 频率限制，可在 API 被限流/拦截时兜底 */
+  private buildFromAtom(xml: string, base: AppUpdateInfo, repo: string): AppUpdateInfo | null {
+    const entry = xml.match(/<entry>([\s\S]*?)<\/entry>/)?.[1] || '';
+    if (!entry) return null;
+    const link = entry.match(/<link[^>]*href="([^"]*\/releases\/tag\/([^"/]+))"/);
+    const tag = link?.[2];
+    if (!tag) return null;
+    const version = normalizeVersion(decodeURIComponent(tag));
+    if (!version) return null;
+
+    const decode = (text: string): string =>
+      text
+        .replace(/&lt;/g, '<')
+        .replace(/&gt;/g, '>')
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;/g, "'")
+        .replace(/&amp;/g, '&');
+    const title = decode(entry.match(/<title[^>]*>([\s\S]*?)<\/title>/)?.[1] || '');
+    const updated = entry.match(/<updated>([^<]+)<\/updated>/)?.[1] || '';
+    const notesHtml = decode(entry.match(/<content[^>]*>([\s\S]*?)<\/content>/)?.[1] || '');
+    const notes = notesHtml
+      .replace(/<[^>]+>/g, '')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim()
+      .slice(0, 1500);
+
+    const setupName = `Star_Modmanager-Setup-${version}.exe`;
+    const portableName = `Star_Modmanager-${version}-Portable.exe`;
+    const assetUrl = (name: string): string =>
+      `https://github.com/${repo}/releases/download/${tag}/${name}`;
+
+    return {
+      ...base,
+      latestVersion: version,
+      hasUpdate: compareVersions(version, this.currentVersion) > 0,
+      tagName: tag,
+      releaseName: title || `Star_Modmanager ${tag}`,
+      releaseNotes: notes,
+      publishedAt: updated,
+      htmlUrl: `https://github.com/${repo}/releases/tag/${tag}`,
+      setupAsset: { name: setupName, url: assetUrl(setupName), size: 0 },
+      portableAsset: { name: portableName, url: assetUrl(portableName), size: 0 },
+    };
+  }
+
   async check(force = false): Promise<AppUpdateInfo> {
     if (!force && this.cache && Date.now() - this.cache.at < CHECK_CACHE_MS) {
       return this.cache.info;
@@ -135,97 +303,90 @@ export class AppUpdater {
       checkedAt,
     };
 
-    const headers = {
+    const apiHeaders: Record<string, string> = {
       Accept: 'application/vnd.github+json',
       'User-Agent': 'Star_Modmanager-Updater',
       'X-GitHub-Api-Version': '2022-11-28',
     };
 
-    const endpoints = [
-      `https://api.github.com/repos/${repo}/releases/latest`,
-      `https://api.github.com/repos/${repo}/releases?per_page=10`,
-    ];
-
-    let payload: unknown = null;
     let lastError = '';
-    for (const endpoint of endpoints) {
-      try {
-        const res = await smartFetch(endpoint, { headers, timeoutMs: 15000 });
-        if (res.status === 404) {
-          lastError = `更新仓库 ${repo} 暂无 Release 发布`;
-          continue;
-        }
-        if (res.status === 403) {
-          lastError = 'GitHub API 访问频率受限，请稍后再试（或配置系统代理）';
-          continue;
-        }
-        if (!res.ok) {
-          lastError = `GitHub API 返回 HTTP ${res.status}`;
-          continue;
-        }
-        payload = await res.json();
-        break;
-      } catch (err) {
-        lastError = err instanceof Error ? err.message : String(err);
+
+    // 1) GitHub API：直连 + 镜像（镜像可绕过 API 限流/被墙）
+    const apiUrl = `https://api.github.com/repos/${repo}/releases/latest`;
+    for (const url of [apiUrl, ...API_MIRROR_PREFIXES.map((p) => `${p}${apiUrl}`)]) {
+      const payload = await this.fetchJson(url, { headers: apiHeaders, timeoutMs: 12000 });
+      if (!payload) {
+        lastError = 'GitHub API 不可达';
+        continue;
       }
+      if (typeof payload.message === 'string' && payload.message) {
+        lastError = payload.message;
+        continue;
+      }
+      const info = this.buildFromApi(payload, base, repo);
+      if (info) return this.remember(info);
     }
 
-    if (!payload) {
-      const info: AppUpdateInfo = { ...base, error: lastError || '检查更新失败（网络不可达）' };
-      this.cache = { at: Date.now(), info };
-      return info;
+    // 2) Releases Atom 源：无 API 频率限制，API 被限流/拦截时兜底
+    const atomUrl = `https://github.com/${repo}/releases.atom`;
+    for (const url of [atomUrl, ...RAW_MIRROR_PREFIXES.map((p) => `${p}${atomUrl}`)]) {
+      const xml = await this.fetchText(url);
+      if (!xml) continue;
+      const info = this.buildFromAtom(xml, base, repo);
+      if (info) return this.remember(info);
     }
 
-    const rawList = Array.isArray(payload) ? payload : [payload];
-    const release = rawList.find((item) => {
-      if (!item || typeof item !== 'object') return false;
-      const r = item as { draft?: boolean; prerelease?: boolean; tag_name?: string };
-      return !r.draft && !r.prerelease && Boolean(r.tag_name);
-    }) as
-      | {
-          tag_name?: string;
-          name?: string;
-          body?: string;
-          html_url?: string;
-          published_at?: string;
-          assets?: Array<{ name?: string; browser_download_url?: string; size?: number }>;
-        }
-      | undefined;
-
-    if (!release || !release.tag_name) {
-      const info: AppUpdateInfo = {
-        ...base,
-        error: lastError || `更新仓库 ${repo} 暂无可用的正式版本 Release`,
-      };
-      this.cache = { at: Date.now(), info };
-      return info;
+    // 3) 仓库根目录 update.json：raw 直连 + 镜像 + jsDelivr（完全不走 GitHub API）
+    const rawUrl = `https://raw.githubusercontent.com/${repo}/main/update.json`;
+    const manifestUrls = [
+      rawUrl,
+      ...RAW_MIRROR_PREFIXES.map((p) => `${p}${rawUrl}`),
+      `https://cdn.jsdelivr.net/gh/${repo}@main/update.json`,
+    ];
+    for (const url of manifestUrls) {
+      const manifest = await this.fetchJson(url);
+      if (!manifest) continue;
+      const info = this.buildFromManifest(manifest, base, repo);
+      if (info) return this.remember(info);
     }
 
-    const assets = Array.isArray(release.assets) ? release.assets : [];
-    const setupAsset = pickAsset(assets, [
-      /Setup.*\.exe$/i,
-      /Installer.*\.exe$/i,
-      /Star_Modmanager.*\.exe$/i,
-    ]);
-    const portableAsset = pickAsset(assets, [/Portable.*\.exe$/i]);
-
-    const latestVersion = normalizeVersion(release.tag_name || '');
     const info: AppUpdateInfo = {
       ...base,
-      latestVersion,
-      hasUpdate: compareVersions(latestVersion, this.currentVersion) > 0,
-      tagName: release.tag_name || '',
-      releaseName: release.name || release.tag_name || '',
-      releaseNotes: release.body || '',
-      publishedAt: release.published_at || '',
-      htmlUrl: release.html_url || base.htmlUrl,
-      setupAsset,
-      portableAsset,
+      error: `检查更新失败：GitHub 与国内镜像均不可达（${lastError || '网络不可达'}）`,
     };
-
     this.cache = { at: Date.now(), info };
-    this.lastInfo = info;
     return info;
+  }
+
+
+  /** 并发测速（Range 0-1023）给下载镜像排序，直连/镜像谁快用谁 */
+  private async rankDownloadUrls(assetUrl: string): Promise<string[]> {
+    const urls = DOWNLOAD_MIRRORS.map((prefix) => (prefix ? `${prefix}${assetUrl}` : assetUrl));
+    const probes = urls.map(async (url) => {
+      const started = Date.now();
+      try {
+        const res = await smartFetch(url, {
+          headers: { 'User-Agent': 'Star_Modmanager-Updater', Range: 'bytes=0-1023' },
+          timeoutMs: 4000,
+        });
+        const ok = res.ok || res.status === 206;
+        try {
+          await res.body?.cancel();
+        } catch {
+          // ignore
+        }
+        return ok ? { url, ms: Date.now() - started } : null;
+      } catch {
+        return null;
+      }
+    });
+    const reached = (await Promise.all(probes)).filter(Boolean) as Array<{ url: string; ms: number }>;
+    reached.sort((a, b) => a.ms - b.ms);
+    const ranked = reached.map((r) => r.url);
+    for (const url of urls) {
+      if (!ranked.includes(url)) ranked.push(url);
+    }
+    return ranked;
   }
 
   async download(kind: 'setup' | 'portable' = 'setup'): Promise<AppUpdateProgress> {
@@ -262,8 +423,14 @@ export class AppUpdater {
       let lastError = '';
       let stallCount = 0;
       const partSize = (): number => (fs.existsSync(partPath) ? fs.statSync(partPath).size : 0);
-      for (const prefix of DOWNLOAD_MIRRORS) {
-        const url = prefix ? `${prefix}${asset.url}` : asset.url;
+      this.emitProgress({
+        phase: 'downloading',
+        message: '正在并发测速国内镜像节点…',
+        assetName: asset.name,
+        percent: 0,
+      });
+      const downloadUrls = await this.rankDownloadUrls(asset.url);
+      for (const url of downloadUrls) {
         // 同一节点最多尝试 2 次：断流/被截断时自动按已有字节 Range 续传
         for (let attempt = 0; attempt < 2; attempt += 1) {
           const before = partSize();

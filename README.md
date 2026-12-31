@@ -153,11 +153,15 @@
 
 1. **自动检查**：启动 8 秒后自动检查一次，之后每 6 小时复查；发现新版本时右上角出现 **`vX.Y.Z 可更新`** 徽章并弹出一次提示（可在「系统与接口 → 版本与热更新」关闭自动检查）。
 2. **手动检查**：左侧 **「系统与接口」** → **「版本与热更新」** → **「检查更新」**，可查看当前版本、最新版本、更新源仓库、安装包体积与完整更新说明。
-3. **下载**：点击 **「下载更新（Setup 安装包）」**，走内置断点续传 + GitHub 直连失败自动切换 ghproxy 镜像，下载完成后校验文件大小并显示进度、速度与落盘路径。
+3. **下载**：点击 **「下载更新（Setup 安装包）」**，先并发测速 `ghproxy.net` / `gh-proxy.com` 等国内镜像（Range 0-1023 探测延迟后按速度排序），再走内置断点续传；直连不通时自动切镜像，下载完成后校验文件大小并显示进度、速度与落盘路径。
 4. **重新安装**：点击 **「立即重新安装」**，应用会拉起 NSIS 安装程序（`--updated` 模式）并在 1.5 秒后自动退出，覆盖安装完成后由安装向导自动重启新版本；游戏库、Mod 暂存仓库、设置都保存在用户数据目录，不受影响。
 5. **发布新版本**：把 `package.json` 的 `version` 改成新版本号并推送 `vX.Y.Z` 形式的 tag，`.github/workflows/release.yml` 会在 `windows-latest` 上自动执行 typecheck → 构建 → 打包 NSIS + Portable → 上传到 GitHub Release，并附带 `SHA256SUMS.txt`。
 
-热更新默认读取 `daviesjoin-afk/ModManager` 的 Release；如需切换更新源，可在用户数据目录的 `star-modmanager-state.json` 中设置 `settings.appUpdateRepo = "owner/repo"`。
+热更新默认读取 `daviesjoin-afk/ModManager` 的 Release，检查更新按以下顺序自动降级，任意一条通就能用：
+
+1. `api.github.com` 直连 → 2. `gh-proxy.com` 代理的 GitHub API → 3. `releases.atom`（无 API 频率限制，支持镜像）→ 4. 仓库根目录 `update.json`（raw / gh-proxy / ghproxy.net / jsDelivr）。
+
+发版时除了改 `package.json` 版本号，也要同步改仓库根目录的 `update.json`（CI 会校验两者版本一致，不一致直接失败）。如需切换更新源，可在用户数据目录的 `star-modmanager-state.json` 中设置 `settings.appUpdateRepo = "owner/repo"`。
 
 ---
 
