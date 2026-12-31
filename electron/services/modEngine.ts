@@ -4461,11 +4461,22 @@ export class ModEngine {
     if (isScript) {
       child.unref();
     } else {
+      // 记录本次启动；45 秒后仍在运行则视为「启动稳定」，用于体检面板判断崩溃是否未解决
+      game.lastLaunchAt = new Date(launchedAt).toISOString();
+      const healthyTimer = setTimeout(() => {
+        if (this.runningGames.get(gameId)?.has(pid)) {
+          game.lastHealthyLaunchAt = new Date().toISOString();
+          this.emitState();
+        }
+      }, 45_000);
+      child.once('exit', () => clearTimeout(healthyTimer));
       // Real-time crash watchdog: detect rapid non-zero exit codes (e.g. 0xC0000005 / 0xC0000135 / 0xE0434352)
       child.on('exit', (code) => {
         const elapsed = Date.now() - launchedAt;
         if (typeof code === 'number' && code !== 0 && elapsed < 25_000) {
           const alert = decodeProcessExitCode(game.id, game.name, code, elapsed);
+          game.lastCrashAt = new Date().toISOString();
+          game.lastCrashCode = alert.hexCode;
           this.addLog('error', `检测到异常闪退：${alert.title}`, alert.explanation);
           this.emitState();
           this.hooks.onProcessCrash?.(alert);
