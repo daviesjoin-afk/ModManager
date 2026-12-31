@@ -472,8 +472,18 @@ export class AppUpdater {
       this.emitProgress({ phase: 'verifying', percent: 100, message: '正在校验安装包完整性…' });
       const finalSize = fs.statSync(partPath).size;
       if (asset.size > 0 && finalSize !== asset.size) {
-        fs.rmSync(partPath, { force: true });
-        throw new Error(`安装包大小校验失败（期望 ${asset.size} 字节，实际 ${finalSize} 字节）`);
+        // Release 资源可能被重新构建替换（例如 CI 覆盖上传），刷新一次元数据再判定，避免永远装不上
+        const refreshed = await this.check(true);
+        const freshAsset =
+          kind === 'portable'
+            ? refreshed.portableAsset ?? refreshed.setupAsset
+            : refreshed.setupAsset;
+        if (freshAsset && freshAsset.size === finalSize) {
+          this.lastInfo = refreshed;
+        } else {
+          fs.rmSync(partPath, { force: true });
+          throw new Error(`安装包大小校验失败（期望 ${asset.size} 字节，实际 ${finalSize} 字节）`);
+        }
       }
       fs.rmSync(dest, { force: true });
       fs.renameSync(partPath, dest);
