@@ -136,8 +136,97 @@ export function sanitizeDescription(raw: string): string {
   return text;
 }
 
-function scoreCandidate(relPath: string, name: string): number {
-  const base = normalizeNameKey(name);
+const SUMMARY_MAX_LENGTH = 600;
+/** 「这个是干嘛的」类小节标题 */
+const KEEP_SECTION_RE =
+  /(干什么|作用|功能|用途|简介|介绍|描述|概述|特色|亮点|内容|是什么|what|feature|description|about|overview|summary)/i;
+/** 安装 / 卸载 / 更新日志等噪音小节标题 */
+const DROP_SECTION_RE =
+  /(怎么装|安装|装载|怎么卸|卸载|删除|移除|更新日志|更新内容|版本历史|和上一版|改动|变更|前置|依赖|兼容|注意|已知问题|鸣谢|致谢|声明|版权|授权|credit|install|uninstall|remove|changelog|requirement|known\s*issue|version\s*history|license)/i;
+
+interface DescriptionSection {
+  header: string;
+  body: string[];
+}
+
+function splitDescriptionSections(text: string): DescriptionSection[] {
+  const sections: DescriptionSection[] = [{ header: '', body: [] }];
+  for (const rawLine of text.split('\n')) {
+    const line = rawLine.trim();
+    const bracket = line.match(/^【([^】]{1,24})】\s*(.*)$/) ?? line.match(/^\[([^\]]{1,24})\]\s*(.*)$/);
+    const markdown = !bracket ? line.match(/^#{1,4}\s+(.{1,40})$/) : null;
+    const numbered = !bracket && !markdown ? line.match(/^(?:[一二三四五六七八九十]+[、.．]|\d+[、.．)])\s*(.{1,24})$/) : null;
+    const title = bracket?.[1] ?? markdown?.[1] ?? numbered?.[1];
+    if (title && (bracket || markdown || numbered)) {
+      const rest = bracket?.[2]?.trim() ?? '';
+      sections.push({ header: title.trim(), body: rest ? [rest] : [] });
+      continue;
+    }
+    sections[sections.length - 1].body.push(rawLine);
+  }
+  return sections;
+}
+
+function isSeparatorLine(line: string): boolean {
+  const t = line.trim();
+  return /^[-=_—*#\s]{3,}$/.test(t);
+}
+
+function cleanSummary(text: string): string {
+  const lines = text
+    .replace(/\r\n?/g, '\n')
+    .split('\n')
+    .map((line) => line.replace(/^[\s>]+/, '').replace(/[*_`]/g, '').trimEnd())
+    .filter((line) => !isSeparatorLine(line));
+  // 压缩连续空行
+  const out: string[] = [];
+  for (const line of lines) {
+    if (!line.trim() && (!out.length || !out[out.length - 1].trim())) continue;
+    out.push(line);
+  }
+  return out.join('\n').trim();
+}
+
+/**
+ * 从整篇说明里只提炼「这个 Mod 是干嘛的」：
+ * - 有「【干什么的】/功能/用途」小节时只取该小节；
+ * - 没有的话取第一个「【怎么装】/安装/卸载/更新日志」之前的正文；
+ * - 再没有结构就只保留开头一段，最多 600 字。
+ */
+export function summarizeDescription(raw: string): string {
+  const text = raw.trim();
+  if (!text) return '';
+
+  const sections = splitDescriptionSections(text);
+  const keepSections = sections.filter(
+    (s) => s.header && KEEP_SECTION_RE.test(s.header) && !DROP_SECTION_RE.test(s.header)
+  );
+  const dropIndex = sections.findIndex((s) => s.header && DROP_SECTION_RE.test(s.header));
+
+  let chosen = '';
+  if (keepSections.length > 0) {
+    chosen = keepSections
+      .slice(0, 2)
+      .map((s) => s.body.join('\n'))
+      .join('\n')
+      .trim();
+    if (!chosen) chosen = keepSections[0].header;
+  } else if (dropIndex > 0) {
+    chosen = sections
+      .slice(0, dropIndex)
+      .map((s) => [s.header ? `【${s.header}】` : '', ...s.body].filter(Boolean).join('\n'))
+      .join('\n');
+  } else {
+    chosen = text;
+  }
+
+  const cleaned = cleanSummary(chosen);
+  if (!cleaned) return '';
+  if (cleaned.length <= SUMMARY_MAX_LENGTH) return cleaned;
+  return `${cleaned.slice(0, SUMMARY_MAX_LENGTH).trimEnd()}…`;
+}
+
+function scoreCandidate(relPath: string, name: string): number {  const base = normalizeNameKey(name);
   const depth = relPath.split(/[\\/]/).length - 1;
   let score = 0;
   if (base === '说明' || base === 'readme' || base === '简介' || base === 'description') score += 100;
@@ -196,7 +285,7 @@ export function readModDescriptionFromDir(
       const stat = fs.statSync(candidate.abs);
       if (stat.size <= 0 || stat.size > MAX_FILE_BYTES) continue;
       const raw = fs.readFileSync(candidate.abs);
-      const text = sanitizeDescription(decodeTextBuffer(raw));
+      const text = summarizeDescription(sanitizeDescription(decodeTextBuffer(raw)));
       if (!text) continue;
       return { text, file: candidate.rel, bytes: stat.size };
     } catch {

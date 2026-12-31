@@ -210,9 +210,18 @@ export const InstalledModsView: React.FC<InstalledModsViewProps> = ({
     }
   }, [selectedMod?.id, selectedMod?.targetSubdirOverride]);
 
+  // 说明文件里带「怎么装 / 怎么卸 / 更新日志」这类噪音小节时，也自动重读成精简摘要
+  const DESCRIPTION_NOISE_RE =
+    /【(怎么装|怎么卸|安装|卸载|删除|更新日志|更新内容|和上一版|改动|前置|依赖|注意)/;
+
   const descriptionLooksGeneric = (mod: InstalledMod): boolean => {
     const text = (mod.description || '').trim();
-    return !text || text.startsWith('从本地压缩包或目录导入') || text === '暂无简介';
+    return (
+      !text ||
+      text.startsWith('从本地压缩包或目录导入') ||
+      text === '暂无简介' ||
+      DESCRIPTION_NOISE_RE.test(text)
+    );
   };
 
   // 老版本导入的 Mod 没有记录简介：打开详情面板时自动从 说明.txt / README 补读一次
@@ -878,26 +887,29 @@ export const InstalledModsView: React.FC<InstalledModsViewProps> = ({
 
               <div className="flex flex-wrap gap-1.5">
                 {enginePreset.quickTargetDirs.map((preset) => {
-                  const autoBase = selectedMod.autoBaseSubdir ?? '';
+                  const norm = (v?: string | null) =>
+                    (v ?? '').split('\\').join('/').replace(/^\/+|\/+$/g, '').toLowerCase();
+                  const autoBase = norm(selectedMod.autoBaseSubdir);
+                  const presetDir = norm(preset.subdir);
                   const isOverridden =
                     selectedMod.targetSubdirOverride !== undefined &&
                     selectedMod.targetSubdirOverride !== null;
-                  const isCurrent = isOverridden && selectedMod.targetSubdirOverride === preset.subdir;
-                  const isAutoTarget = !isOverridden && preset.subdir === autoBase;
+                  const isCurrent = isOverridden && norm(selectedMod.targetSubdirOverride) === presetDir;
+                  const isAutoTarget = !isOverridden && presetDir === autoBase;
                   return (
                     <button
                       key={preset.label}
                       type="button"
                       disabled={savingTargetDir}
                       title={
-                        preset.subdir === autoBase
+                        presetDir === autoBase
                           ? '与自动识别结果一致，保持自动即可'
                           : `强制改为 ${preset.subdir || '游戏根目录'}`
                       }
                       onClick={() =>
                         handleApplyTargetSubdir(
                           selectedMod.id,
-                          preset.subdir === autoBase ? null : preset.subdir
+                          presetDir === autoBase ? null : preset.subdir
                         )
                       }
                       className={`btn-tactile px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer border ${

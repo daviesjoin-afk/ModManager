@@ -21,8 +21,13 @@ function bundle(name) {
   return require(file);
 }
 
-const { isDescriptionFileName, decodeTextBuffer, sanitizeDescription, readModDescriptionFromDir } =
-  bundle('electron/services/modDescription.ts');
+const {
+  isDescriptionFileName,
+  decodeTextBuffer,
+  sanitizeDescription,
+  summarizeDescription,
+  readModDescriptionFromDir,
+} = bundle('electron/services/modDescription.ts');
 
 after(() => {
   assert.equal(path.dirname(root), os.tmpdir());
@@ -106,4 +111,46 @@ test('readModDescriptionFromDir ignores skipped dirs and oversized files', () =>
   const dir2 = fs.mkdtempSync(path.join(root, 'mod-'));
   fs.writeFileSync(path.join(dir2, '说明.txt'), 'x'.repeat(600 * 1024), 'utf8');
   assert.equal(readModDescriptionFromDir(dir2), null);
+});
+
+test('summarizeDescription keeps only the "what it does" section', () => {
+  const raw = [
+    '巫师3：狂猎 重制版 - 比基尼 + 乳摇模组 (v1.3)',
+    '',
+    '【干什么的】',
+    '把游戏里的成年女性角色换成「胸罩 + 丁字裤 + 裸腿」，体型统一为标准女性体型。',
+    '',
+    '【怎么装】',
+    '用 mod 管理器导入本 zip',
+    '',
+    '【怎么卸】',
+    '删除 mods\\modBikiniWardrobe 文件夹即可',
+    '',
+    '【和上一版比改了什么】',
+    '移除乳摇',
+  ].join('\n');
+  const out = summarizeDescription(raw);
+  assert.equal(out, '把游戏里的成年女性角色换成「胸罩 + 丁字裤 + 裸腿」，体型统一为标准女性体型。');
+  assert.ok(!out.includes('怎么装'));
+  assert.ok(!out.includes('怎么卸'));
+});
+
+test('summarizeDescription falls back to text before the install section', () => {
+  const raw = [
+    'Cool Mod',
+    'Adds a new sword to the game.',
+    '',
+    '## Installation',
+    'Drop into mods folder.',
+  ].join('\n');
+  const out = summarizeDescription(raw);
+  assert.ok(out.includes('Adds a new sword'));
+  assert.ok(!out.includes('Installation'));
+  assert.ok(!out.includes('Drop into'));
+});
+
+test('summarizeDescription caps plain long text', () => {
+  const out = summarizeDescription('这是一段很长的说明。'.repeat(200));
+  assert.ok(out.length <= 601, String(out.length));
+  assert.ok(out.endsWith('…'));
 });
