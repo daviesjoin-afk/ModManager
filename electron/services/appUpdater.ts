@@ -260,20 +260,45 @@ export class AppUpdater {
 
     try {
       let lastError = '';
+      let stallCount = 0;
+      const partSize = (): number => (fs.existsSync(partPath) ? fs.statSync(partPath).size : 0);
       for (const prefix of DOWNLOAD_MIRRORS) {
         const url = prefix ? `${prefix}${asset.url}` : asset.url;
-        try {
-          await this.streamToFile(url, partPath, asset, this.abortController.signal);
-          lastError = '';
-          break;
-        } catch (err) {
-          if (this.abortController.signal.aborted) throw err;
-          lastError = err instanceof Error ? err.message : String(err);
-          this.emitProgress({
-            phase: 'downloading',
-            message: `当前节点下载失败，正在切换备用镜像…（${lastError}）`,
-          });
+        // 同一节点最多尝试 2 次：断流/被截断时自动按已有字节 Range 续传
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          const before = partSize();
+          try {
+            await this.streamToFile(url, partPath, asset, this.abortController.signal);
+            const downloaded = partSize();
+            if (asset.size > 0 && downloaded !== asset.size) {
+              throw new Error(`下载不完整（${downloaded}/${asset.size} 字节），正在续传…`);
+            }
+            lastError = '';
+            stallCount = 0;
+            break;
+          } catch (err) {
+            if (this.abortController.signal.aborted) throw err;
+            lastError = err instanceof Error ? err.message : String(err);
+            const downloaded = partSize();
+            if (downloaded > before) stallCount = 0;
+            else stallCount += 1;
+            let canResume = asset.size > 0 && downloaded > 0 && downloaded < asset.size;
+            if (stallCount >= 2) {
+              // 连续两次续传没有任何进展（镜像/代理不返回 206 内容）：丢弃残片从头下载
+              fs.rmSync(partPath, { force: true });
+              stallCount = 0;
+              canResume = false;
+            }
+            this.emitProgress({
+              phase: 'downloading',
+              message: canResume
+                ? `连接中断，正在第 ${attempt + 2} 次断点续传…（${downloaded}/${asset.size}）`
+                : `当前节点下载失败，正在切换备用镜像…（${lastError}）`,
+            });
+            if (!canResume) break;
+          }
         }
+        if (!lastError) break;
       }
       if (lastError) throw new Error(lastError);
 
@@ -392,6 +417,10 @@ export class AppUpdater {
         out.end(() => resolve());
         out.once('error', reject);
       });
+      if (total > 0 && received !== total) {
+        // 网络中途被掐断时 fetch 可能安静地结束流，这里主动判定为不完整以便断点续传
+        throw new Error(`连接提前结束（已接收 ${received}/${total} 字节）`);
+      }
     } catch (err) {
       out.destroy();
       throw err;

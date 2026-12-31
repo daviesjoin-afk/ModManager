@@ -22,8 +22,8 @@
 
 前往本仓库右侧 **[Releases](https://github.com/daviesjoin-afk/ModManager/releases)** 页面下载最新版本：
 
-- **`Star_Modmanager-Setup-1.1.0.exe`（推荐 · 标准安装版）**：支持自定义安装目录、创建桌面快捷方式与自动注册 `nxm://` 协议。
-- **`Star_Modmanager-1.1.0-Portable.exe`（免安装便携版）**：单文件双击即用，同样会在启动时自动注册 `nxm://` 协议。
+- **`Star_Modmanager-Setup-1.1.1.exe`（推荐 · 标准安装版）**：支持自定义安装目录、创建桌面快捷方式与自动注册 `nxm://` 协议。
+- **`Star_Modmanager-1.1.1-Portable.exe`（免安装便携版）**：单文件双击即用，同样会在启动时自动注册 `nxm://` 协议。
 
 ---
 
@@ -69,6 +69,7 @@
 
 - 直接将 **`.zip` / `.7z` / `.rar`** 压缩包、`.pak` / `.dll` 单文件或整个解压后的 Mod 文件夹**拖进窗口**即可自动流式解压、智能识别结构并安装（内置 830 KB 原生流式 `7za.exe` + Windows `libarchive`，平时待机 0 内存，解压完进程立刻退出归还内存）；
 - 也可点击游戏横幅下方的 **「导入 Mod」** 手动选择本地文件；
+- **说明书自动识别**：导入时自动扫描包内的 `说明.txt` / `简介.txt` / `使用说明.txt` / `README.md` / `description.txt` 等文件（支持 UTF-8、UTF-8 BOM、UTF-16、GBK/GB18030 编码），把「这个 Mod 是干什么的」直接显示在右侧 **「简介」** 面板里，多行说明保留换行；对老版本导入、之前只显示「从本地压缩包或目录导入的 Mod」的记录，打开详情面板会自动补读一次，也可点 **「读取说明文件」** 手动重读。
 - **下载缓存自动清理**：在线下载安装完成后默认自动删除 `downloads/` 临时压缩包（可在设置中关闭），绝不删除你手动拖入的本地原文件。
 
 ### 5. 智能目录自动归位、FOMOD / 多版本分支与独立安装器向导
@@ -153,7 +154,7 @@
 2. **手动检查**：左侧 **「系统与接口」** → **「版本与热更新」** → **「检查更新」**，可查看当前版本、最新版本、更新源仓库、安装包体积与完整更新说明。
 3. **下载**：点击 **「下载更新（Setup 安装包）」**，走内置断点续传 + GitHub 直连失败自动切换 ghproxy 镜像，下载完成后校验文件大小并显示进度、速度与落盘路径。
 4. **重新安装**：点击 **「立即重新安装」**，应用会拉起 NSIS 安装程序（`--updated` 模式）并在 1.5 秒后自动退出，覆盖安装完成后由安装向导自动重启新版本；游戏库、Mod 暂存仓库、设置都保存在用户数据目录，不受影响。
-5. **发布新版本**：把 `package.json` 的 `version` 改成新版本号并推送 `v1.1.0` 形式的 tag，`.github/workflows/release.yml` 会在 `windows-latest` 上自动执行 typecheck → 构建 → 打包 NSIS + Portable → 上传到 GitHub Release，并附带 `SHA256SUMS.txt`。
+5. **发布新版本**：把 `package.json` 的 `version` 改成新版本号并推送 `vX.Y.Z` 形式的 tag，`.github/workflows/release.yml` 会在 `windows-latest` 上自动执行 typecheck → 构建 → 打包 NSIS + Portable → 上传到 GitHub Release，并附带 `SHA256SUMS.txt`。
 
 热更新默认读取 `daviesjoin-afk/ModManager` 的 Release；如需切换更新源，可在用户数据目录的 `star-modmanager-state.json` 中设置 `settings.appUpdateRepo = "owner/repo"`。
 
@@ -185,8 +186,8 @@ npm run pack:exe
 ```
 
 打包产物输出至 `release/` 目录：
-- `release/Star_Modmanager-Setup-1.1.0.exe`（NSIS 安装版）
-- `release/Star_Modmanager-1.1.0-Portable.exe`（免安装便携版）
+- `release/Star_Modmanager-Setup-1.1.1.exe`（NSIS 安装版）
+- `release/Star_Modmanager-1.1.1-Portable.exe`（免安装便携版）
 - `release/win-unpacked/Star_Modmanager.exe`（绿色解压直开版）
 
 ## 技术栈

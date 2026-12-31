@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Search,
   ArrowUp,
@@ -21,6 +21,7 @@ import {
   Sparkles,
   Check,
   CheckSquare,
+  FileText,
 } from 'lucide-react';
 import type {
   ConflictEntry,
@@ -31,6 +32,7 @@ import type {
   ModUpdateInfo,
 } from '@shared/types';
 import { ENGINE_PRESETS } from '@shared/types';
+import { toast } from 'sonner';
 import {
   formatBytes,
   getModConflictSummary,
@@ -62,6 +64,9 @@ interface InstalledModsViewProps {
   onUpdateMod: (update: ModUpdateInfo) => void;
   onUpdateAllMods: () => void;
   onSetModTargetSubdir: (modId: string, targetSubdir: string | null) => Promise<void>;
+  onRefreshDescription: (
+    modId: string
+  ) => Promise<{ found: boolean; description: string; sourceFile?: string }>;
 }
 
 type FilterMode = 'all' | 'enabled' | 'disabled' | 'conflicts' | 'updates';
@@ -91,6 +96,7 @@ export const InstalledModsView: React.FC<InstalledModsViewProps> = ({
   onUpdateMod,
   onUpdateAllMods,
   onSetModTargetSubdir,
+  onRefreshDescription,
 }) => {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<FilterMode>('all');
@@ -101,6 +107,8 @@ export const InstalledModsView: React.FC<InstalledModsViewProps> = ({
   const [batchMode, setBatchMode] = useState(false);
   const [batchSelectedIds, setBatchSelectedIds] = useState<Set<string>>(new Set());
   const [batchDeleting, setBatchDeleting] = useState(false);
+  const [refreshingDescription, setRefreshingDescription] = useState(false);
+  const autoDescriptionTriedRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     setConfirmDeleteId(null);
@@ -201,6 +209,49 @@ export const InstalledModsView: React.FC<InstalledModsViewProps> = ({
       setCustomSubdirInput(selectedMod.targetSubdirOverride ?? '');
     }
   }, [selectedMod?.id, selectedMod?.targetSubdirOverride]);
+
+  const descriptionLooksGeneric = (mod: InstalledMod): boolean => {
+    const text = (mod.description || '').trim();
+    return !text || text.startsWith('从本地压缩包或目录导入') || text === '暂无简介';
+  };
+
+  // 老版本导入的 Mod 没有记录简介：打开详情面板时自动从 说明.txt / README 补读一次
+  useEffect(() => {
+    if (!selectedMod) return;
+    if (!descriptionLooksGeneric(selectedMod)) return;
+    if (autoDescriptionTriedRef.current.has(selectedMod.id)) return;
+    autoDescriptionTriedRef.current.add(selectedMod.id);
+    let cancelled = false;
+    onRefreshDescription(selectedMod.id)
+      .then((res) => {
+        if (!cancelled && res.found) toast.success('已自动读取 Mod 说明');
+      })
+      .catch(() => {
+        // 没有说明文件或读取失败时静默
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedMod?.id]);
+
+  const handleRefreshDescription = async () => {
+    if (!selectedMod) return;
+    setRefreshingDescription(true);
+    try {
+      const res = await onRefreshDescription(selectedMod.id);
+      if (res.found) {
+        toast.success('已更新 Mod 说明', {
+          description: res.sourceFile ? `来源：${res.sourceFile}` : undefined,
+        });
+      } else {
+        toast.info('该 Mod 文件夹里没有找到 说明.txt / 简介.txt / README.md');
+      }
+    } catch (err) {
+      toast.error(`读取说明失败：${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setRefreshingDescription(false);
+    }
+  };
 
   const selectedModConflicts = useMemo(() => {
     if (!selectedMod) return [];
@@ -751,8 +802,24 @@ export const InstalledModsView: React.FC<InstalledModsViewProps> = ({
 
           <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
             <div>
-              <h4 className="text-[12px] font-semibold text-[#71717A] mb-1.5">简介</h4>
-              <p className="text-[13px] text-[#3F3F46] leading-relaxed">
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <h4 className="text-[12px] font-semibold text-[#71717A]">简介</h4>
+                <button
+                  type="button"
+                  onClick={handleRefreshDescription}
+                  disabled={refreshingDescription}
+                  title="从 Mod 文件夹里的 说明.txt / 简介.txt / README.md 重新读取"
+                  className="text-[11px] text-[#2563EB] hover:underline font-medium flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                >
+                  {refreshingDescription ? (
+                    <Loader2 className="w-3 h-3 animate-spin" />
+                  ) : (
+                    <FileText className="w-3 h-3" />
+                  )}
+                  <span>{refreshingDescription ? '读取中...' : '读取说明文件'}</span>
+                </button>
+              </div>
+              <p className="text-[13px] text-[#3F3F46] leading-relaxed whitespace-pre-wrap break-words">
                 {selectedMod.description}
               </p>
             </div>

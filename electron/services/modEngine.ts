@@ -34,6 +34,7 @@ import type {
   ProcessCrashAlert,
 } from '../../shared/types';
 import { ENGINE_PRESETS } from '../../shared/types';
+import { readModDescriptionFromDir } from './modDescription';
 import {
   cleanSubdir,
   compareVersions,
@@ -2635,9 +2636,16 @@ export class ModEngine {
       }
     }
 
+    // 没有 manifest 简介时，自动读取整合包自带的 说明.txt / 简介.txt / README.md
+    if (!manifest?.description?.trim()) {
+      const foundDescription = readModDescriptionFromDir(workDir);
+      if (foundDescription) {
+        manifest = { ...(manifest ?? {}), description: foundDescription.text };
+      }
+    }
+
     let iconDataUrl: string | undefined;
-    const iconPath = path.join(workDir, 'icon.png');
-    if (fs.existsSync(iconPath)) {
+    const iconPath = path.join(workDir, 'icon.png');    if (fs.existsSync(iconPath)) {
       try {
         const buf = fs.readFileSync(iconPath);
         if (buf.length < 600_000) {
@@ -4783,5 +4791,30 @@ export class ModEngine {
 
   getModStagingPath(gameId: string, modId: string): string {
     return path.join(this.getModStagingDir(gameId, modId), 'files');
+  }
+
+  /**
+   * 重新从 Mod 暂存目录读取说明书（说明.txt / 简介.txt / README.md …）。
+   * 用于 1.1.0 及更早版本导入、当时没记录简介的 Mod：打开详情面板时自动补一次。
+   */
+  refreshModDescription(
+    gameId: string,
+    modId: string
+  ): { found: boolean; description: string; sourceFile?: string } {
+    const game = this.getGameOrThrow(gameId);
+    const mod = (this.state.modsByGame[game.id] ?? []).find((m) => m.id === modId);
+    if (!mod) throw new Error('未找到该 Mod，可能已被卸载。');
+    const stagedFilesDir = this.getModStagingPath(gameId, modId);
+    const hit = fs.existsSync(stagedFilesDir)
+      ? readModDescriptionFromDir(stagedFilesDir, { maxDepth: 4 })
+      : null;
+    if (!hit) return { found: false, description: mod.description };
+    if (hit.text !== mod.description) {
+      mod.description = hit.text;
+      mod.updatedAt = new Date().toISOString();
+      this.addLog('info', `已读取 Mod 说明：${mod.name}`, hit.file);
+      this.emitState();
+    }
+    return { found: true, description: mod.description, sourceFile: hit.file };
   }
 }

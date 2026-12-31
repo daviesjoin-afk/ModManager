@@ -28,17 +28,13 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      - name: Regression tests
+        run: npm run test:update
+
       - name: Build renderer + electron bundles
         run: npm run build
 
-      - name: Package & publish to GitHub Release (tag push)
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npx electron-builder --win --publish always
-
-      - name: Package only (manual run)
-        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+      - name: Package NSIS + Portable
         run: npx electron-builder --win --publish never
 
       - name: Generate SHA256SUMS
@@ -50,11 +46,19 @@ jobs:
             "$hash  $($_.Name)"
           } | Out-File -Encoding ascii release/SHA256SUMS.txt
 
-      - name: Attach checksums to release
+      - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.ref_name }}" release/SHA256SUMS.txt --clobber
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Star_Modmanager ${{ github.ref_name }}
+          body_path: .github/RELEASE_NOTES.md
+          files: |
+            release/*.exe
+            release/*.blockmap
+            release/latest.yml
+            release/SHA256SUMS.txt
+          draft: false
+          prerelease: false
 
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
