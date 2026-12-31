@@ -4,6 +4,7 @@ import { Upload } from 'lucide-react';
 import type {
   AppSettings,
   AppStatePayload,
+  AppUpdateInfo,
   DownloadTask,
   FrameworkStatusItem,
   GameConfig,
@@ -52,6 +53,8 @@ export const App: React.FC = () => {
   const [activeGameId, setActiveGameId] = useState<string>('');
   const [activeTab, setActiveTab] = useState<NavTab>('installed');
   const [tasks, setTasks] = useState<DownloadTask[]>([]);
+  const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
+  const updateToastShownRef = useRef(false);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [gameModal, setGameModal] = useState<'add' | 'edit' | null>(null);
   const [scanModalOpen, setScanModalOpen] = useState(false);
@@ -120,6 +123,26 @@ export const App: React.FC = () => {
       });
     });
 
+    const unsubDownloadRemoved = starApi.onDownloadRemoved((taskId) => {
+      setTasks((prev) => prev.filter((t) => t.id !== taskId));
+    });
+
+    // 热更新：主进程自动检查到新版本时，右上角亮徽章 + 弹一次提示
+    const unsubUpdateAvailable = starApi.onAppUpdateAvailable((info) => {
+      setAppUpdate(info);
+      if (info.hasUpdate && !updateToastShownRef.current) {
+        updateToastShownRef.current = true;
+        toast.info(`发现新版本 v${info.latestVersion}`, {
+          description: '可在「系统与接口 → 版本与热更新」中下载并重新安装',
+          action: {
+            label: '查看更新',
+            onClick: () => setActiveTab('settings'),
+          },
+          duration: 12000,
+        });
+      }
+    });
+
     // Real end-to-end nxm:// automatic download & install!
     const unsubNxm = starApi.onNxmIncoming((ev) => {
       setDownloadsOpen(true);
@@ -183,6 +206,8 @@ export const App: React.FC = () => {
     return () => {
       unsubState();
       unsubDownload();
+      unsubDownloadRemoved();
+      unsubUpdateAvailable();
       unsubNxm();
       unsubCrash();
       unsubInstallPrompt();
@@ -815,6 +840,25 @@ export const App: React.FC = () => {
     }
   };
 
+  // 一键清理下载队列里的失败 / 已完成记录（右上角红色「N 失败」徽章的清除入口）
+  const handleClearDownloadTasks = useCallback(
+    async (scope: 'error' | 'finished' | 'all', taskIds?: string[]) => {
+      try {
+        const res = await starApi.clearDownloadTasks({ scope, taskIds });
+        if (res.removedIds.length > 0) {
+          const removed = new Set(res.removedIds);
+          setTasks((prev) => prev.filter((t) => !removed.has(t.id)));
+          toast.success(`已清空 ${res.removedCount} 条下载任务记录`);
+        } else {
+          toast.info('没有可清理的记录（正在下载的任务不会被清除）');
+        }
+      } catch (err) {
+        toast.error(`清空下载记录失败：${cleanErrorMessage(err)}`);
+      }
+    },
+    []
+  );
+
   if (!appState || !activeGame) {
     return (
       <div className="h-screen w-screen bg-white flex items-center justify-center text-[#71717A] text-sm">
@@ -841,6 +885,9 @@ export const App: React.FC = () => {
         tasks={tasks}
         onToggleDownloads={() => setDownloadsOpen((v) => !v)}
         onOpenStaging={() => starApi.openPath(appState.settings.stagingRoot)}
+        onClearFailedDownloads={() => handleClearDownloadTasks('error')}
+        updateAvailable={appUpdate}
+        onOpenUpdate={() => setActiveTab('settings')}
       />
 
       {/* Main Launcher Shell */}
@@ -989,6 +1036,7 @@ export const App: React.FC = () => {
             <SettingsView
               settings={appState.settings}
               logs={appState.logs}
+              appVersion={appState.appVersion}
               onUpdateSettings={handleUpdateSettings}
               onRegisterNxm={handleRegisterNxm}
               onOpenExternal={(url) => starApi.openExternal(url)}
@@ -1067,6 +1115,7 @@ export const App: React.FC = () => {
         open={downloadsOpen}
         tasks={tasks}
         onClose={() => setDownloadsOpen(false)}
+        onClearTasks={handleClearDownloadTasks}
         onGoSettings={() => {
           setDownloadsOpen(false);
           setActiveTab('settings');

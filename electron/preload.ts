@@ -2,6 +2,9 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type {
   AppSettings,
   AppStatePayload,
+  AppUpdateInfo,
+  AppUpdateInstallResult,
+  AppUpdateProgress,
   BisectSession,
   CloudflareNodeResult,
   CloudflareTestProgress,
@@ -13,6 +16,7 @@ import type {
   DohProviderId,
   DownloadEngineTestResult,
   DownloadTask,
+  DownloadTaskClearScope,
   EnginePreset,
   FrameworkStatusItem,
   FsBrowseResult,
@@ -46,6 +50,21 @@ export interface StarAPI {
   // Core state
   getState: () => Promise<AppStatePayload>;
   getTasks: () => Promise<DownloadTask[]>;
+  clearDownloadTasks: (options?: {
+    scope?: DownloadTaskClearScope;
+    taskIds?: string[];
+  }) => Promise<{ removedIds: string[]; removedCount: number }>;
+
+  // App version & hot update
+  getAppVersion: () => Promise<string>;
+  checkForAppUpdate: (force?: boolean) => Promise<AppUpdateInfo>;
+  downloadAppUpdate: (kind?: 'setup' | 'portable') => Promise<AppUpdateProgress>;
+  installAppUpdate: (kind?: 'setup' | 'portable') => Promise<AppUpdateInstallResult>;
+  cancelAppUpdateDownload: () => Promise<boolean>;
+  getAppUpdateProgress: () => Promise<AppUpdateProgress>;
+  onAppUpdateProgress: (cb: (progress: AppUpdateProgress) => void) => () => void;
+  onAppUpdateAvailable: (cb: (info: AppUpdateInfo) => void) => () => void;
+  onDownloadRemoved: (cb: (taskId: string) => void) => () => void;
 
   // Game library
   addGame: (input: {
@@ -252,6 +271,29 @@ const api: StarAPI = {
 
   getState: () => ipcRenderer.invoke('state:get'),
   getTasks: () => ipcRenderer.invoke('tasks:get'),
+  clearDownloadTasks: (options) => ipcRenderer.invoke('tasks:clear', options),
+
+  getAppVersion: () => ipcRenderer.invoke('app:version'),
+  checkForAppUpdate: (force) => ipcRenderer.invoke('update:check', Boolean(force)),
+  downloadAppUpdate: (kind) => ipcRenderer.invoke('update:download', kind ?? 'setup'),
+  installAppUpdate: (kind) => ipcRenderer.invoke('update:install', kind ?? 'setup'),
+  cancelAppUpdateDownload: () => ipcRenderer.invoke('update:cancel'),
+  getAppUpdateProgress: () => ipcRenderer.invoke('update:progress'),
+  onAppUpdateProgress: (cb) => {
+    const handler = (_: Electron.IpcRendererEvent, progress: AppUpdateProgress) => cb(progress);
+    ipcRenderer.on('event:updateProgress', handler);
+    return () => ipcRenderer.removeListener('event:updateProgress', handler);
+  },
+  onAppUpdateAvailable: (cb) => {
+    const handler = (_: Electron.IpcRendererEvent, info: AppUpdateInfo) => cb(info);
+    ipcRenderer.on('event:updateAvailable', handler);
+    return () => ipcRenderer.removeListener('event:updateAvailable', handler);
+  },
+  onDownloadRemoved: (cb) => {
+    const handler = (_: Electron.IpcRendererEvent, taskId: string) => cb(taskId);
+    ipcRenderer.on('event:downloadRemoved', handler);
+    return () => ipcRenderer.removeListener('event:downloadRemoved', handler);
+  },
 
   addGame: (input) => ipcRenderer.invoke('game:add', input),
   scanInstalledGames: () => ipcRenderer.invoke('game:scan'),

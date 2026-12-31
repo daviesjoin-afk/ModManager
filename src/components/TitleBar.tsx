@@ -6,17 +6,21 @@ import {
   Minus,
   Square,
   Copy,
+  Sparkles,
   X,
   FolderOpen,
 } from 'lucide-react';
 import { isElectronEnv, starApi } from '@/lib/api';
-import type { DownloadTask } from '@shared/types';
+import type { AppUpdateInfo, DownloadTask } from '@shared/types';
 
 interface TitleBarProps {
   activeGameName?: string;
   tasks: DownloadTask[];
   onToggleDownloads: () => void;
   onOpenStaging: () => void;
+  onClearFailedDownloads?: () => void;
+  updateAvailable?: AppUpdateInfo | null;
+  onOpenUpdate?: () => void;
 }
 
 export const StarEmblem: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
@@ -34,6 +38,9 @@ export const TitleBar: React.FC<TitleBarProps> = ({
   tasks,
   onToggleDownloads,
   onOpenStaging,
+  onClearFailedDownloads,
+  updateAvailable,
+  onOpenUpdate,
 }) => {
   const [maximized, setMaximized] = useState(false);
   const inElectron = isElectronEnv();
@@ -77,6 +84,18 @@ export const TitleBar: React.FC<TitleBarProps> = ({
       </div>
 
       <div className="app-no-drag flex items-center gap-1.5">
+        {updateAvailable?.hasUpdate && onOpenUpdate && (
+          <button
+            type="button"
+            onClick={onOpenUpdate}
+            title={`发现新版本 v${updateAvailable.latestVersion}，点击前往检查并安装`}
+            className="btn-tactile h-7 px-2.5 rounded-full text-[12px] font-semibold flex items-center gap-1.5 cursor-pointer border bg-[#EEF2FF] border-[#C7D2FE] text-[#4338CA] hover:bg-[#E0E7FF]"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span className="tabular-nums">v{updateAvailable.latestVersion} 可更新</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onOpenStaging}
@@ -125,6 +144,18 @@ export const TitleBar: React.FC<TitleBarProps> = ({
               <span className="font-semibold">待点击</span>
             )}
         </button>
+
+        {failedDownloads.length > 0 && onClearFailedDownloads && (
+          <button
+            type="button"
+            onClick={onClearFailedDownloads}
+            title={`清空 ${failedDownloads.length} 个失败任务（正在下载的任务不受影响）`}
+            aria-label="清空失败任务"
+            className="btn-tactile h-7 w-7 rounded-full text-[#E11D48] bg-white border border-[#FECDD3] hover:bg-[#FFE4E6] flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        )}
 
         {inElectron && (
           <div className="flex items-center ml-1 pl-1.5 border-l border-[#E5E7EB]">

@@ -8,6 +8,17 @@ import { resolveOfficialPosterBytes } from '../electron/services/gameScanner';
 import { browseLocalFs } from '../electron/services/fsBrowser';
 import type { AppStatePayload, DownloadTask, ProcessCrashAlert } from '../shared/types';
 
+function readDevVersion(): string {
+  try {
+    const pkg = JSON.parse(
+      fs.readFileSync(path.resolve(process.cwd(), 'package.json'), 'utf-8')
+    ) as { version?: string };
+    return pkg.version || '1.1.0';
+  } catch {
+    return '1.1.0';
+  }
+}
+
 function openNativePath(targetPath: string): void {
   if (!targetPath || !fs.existsSync(targetPath)) return;
   if (process.platform === 'win32') {
@@ -42,10 +53,11 @@ export function starDevApiPlugin(): Plugin {
       engine = new ModEngine(dataDir, false, {
         onStateChange: (state: AppStatePayload) => broadcast('state', state),
         onDownloadUpdate: (task: DownloadTask) => broadcast('download', task),
+        onDownloadRemoved: (taskId: string) => broadcast('downloadRemoved', taskId),
         onProcessCrash: (alert: ProcessCrashAlert) => broadcast('crash', alert),
         onCfTestProgress: (progress) => broadcast('cfProgress', progress),
         onInstallPrompt: (prompt) => broadcast('installPrompt', prompt),
-      });
+      }, readDevVersion());
 
       server.middlewares.use('/api/poster', async (req: IncomingMessage, res: ServerResponse) => {
         const parts = (req.url || '').split('?')[0].replace(/^\/+/, '').split('/');
@@ -100,6 +112,14 @@ export function starDevApiPlugin(): Plugin {
               break;
             case 'getTasks':
               result = eng.getTasks();
+              break;
+            case 'clearDownloadTasks':
+              result = eng.clearDownloadTasks(
+                args[0] as { scope?: 'error' | 'finished' | 'all'; taskIds?: string[] } | undefined
+              );
+              break;
+            case 'getAppVersion':
+              result = readDevVersion();
               break;
             case 'addGame':
               result = eng.addGame(args[0] as Parameters<ModEngine['addGame']>[0]);

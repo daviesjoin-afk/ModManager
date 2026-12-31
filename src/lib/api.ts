@@ -35,6 +35,7 @@ const downloadListeners = new Set<(t: DownloadTask) => void>();
 const crashListeners = new Set<(a: ProcessCrashAlert) => void>();
 const cfProgressListeners = new Set<(p: CloudflareTestProgress) => void>();
 const installPromptListeners = new Set<(p: PendingModInstallPrompt) => void>();
+const downloadRemovedListeners = new Set<(taskId: string) => void>();
 
 function ensureSse() {
   if (sharedEs || typeof EventSource === 'undefined') return;
@@ -46,6 +47,10 @@ function ensureSse() {
   sharedEs.addEventListener('download', (ev) => {
     const data = JSON.parse((ev as MessageEvent).data) as DownloadTask;
     for (const cb of downloadListeners) cb(data);
+  });
+  sharedEs.addEventListener('downloadRemoved', (ev) => {
+    const data = JSON.parse((ev as MessageEvent).data) as string;
+    for (const cb of downloadRemovedListeners) cb(data);
   });
   sharedEs.addEventListener('crash', (ev) => {
     const data = JSON.parse((ev as MessageEvent).data) as ProcessCrashAlert;
@@ -69,6 +74,50 @@ const webFallbackAPI: StarAPI = {
 
   getState: () => rpc('getState'),
   getTasks: () => rpc('getTasks'),
+  clearDownloadTasks: (options) => rpc('clearDownloadTasks', options),
+
+  getAppVersion: async () => {
+    try {
+      const version = await rpc<string>('getAppVersion');
+      return version || '1.1.0';
+    } catch {
+      return '1.1.0';
+    }
+  },
+  checkForAppUpdate: async () => ({
+    currentVersion: '1.1.0',
+    latestVersion: '1.1.0',
+    hasUpdate: false,
+    tagName: '',
+    releaseName: '',
+    releaseNotes: '',
+    publishedAt: '',
+    htmlUrl: 'https://github.com/daviesjoin-afk/ModManager/releases',
+    repo: 'daviesjoin-afk/ModManager',
+    checkedAt: new Date().toISOString(),
+    error: '浏览器预览模式下不支持热更新，请在桌面客户端中使用',
+  }),
+  downloadAppUpdate: async () => {
+    throw new Error('浏览器预览模式下不支持下载更新，请在桌面客户端中使用');
+  },
+  installAppUpdate: async () => {
+    throw new Error('浏览器预览模式下不支持安装更新，请在桌面客户端中使用');
+  },
+  cancelAppUpdateDownload: async () => false,
+  getAppUpdateProgress: async () => ({
+    phase: 'idle',
+    receivedBytes: 0,
+    totalBytes: 0,
+    percent: 0,
+    speedBytesPerSec: 0,
+  }),
+  onAppUpdateProgress: () => () => {},
+  onAppUpdateAvailable: () => () => {},
+  onDownloadRemoved: (cb) => {
+    ensureSse();
+    downloadRemovedListeners.add(cb);
+    return () => downloadRemovedListeners.delete(cb);
+  },
 
   addGame: (input) => rpc('addGame', input),
   scanInstalledGames: () => rpc('scanInstalledGames'),
