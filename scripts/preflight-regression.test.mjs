@@ -67,6 +67,7 @@ function makeDeployed(installPath) {
     'mods/modBikiniWardrobe/content/blob0.bundle',
     'mods/说明.txt',
     'mods/modScriptMod/content/scripts/game/player.ws',
+    'mods/modScriptMod2/content/scripts/game/player2.ws',
     'mods/modNoContent/info.json',
   ];
   return rels.map((rel, i) => ({
@@ -88,6 +89,7 @@ test('Witcher structure checks catch loose files, missing content and scripts', 
     'mods/modBikiniWardrobe/content/blob0.bundle',
     'mods/说明.txt',
     'mods/modScriptMod/content/scripts/game/player.ws',
+    'mods/modScriptMod2/content/scripts/game/player2.ws',
     'mods/modNoContent/info.json',
   ]) {
     write(gameDir, rel, rel.endsWith('.ws') ? '// script' : 'x');

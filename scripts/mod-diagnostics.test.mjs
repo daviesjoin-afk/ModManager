@@ -21,7 +21,7 @@ function bundle(name) {
   return require(file);
 }
 
-const { computeModDiagnostics } = bundle('electron/services/modDiagnostics.ts');
+const { computeModDiagnostics, detectWitcherEdition } = bundle('electron/services/modDiagnostics.ts');
 const { discoverCrashLogsForGame } = bundle('electron/services/crashDiagnostics.ts');
 
 after(() => {
@@ -106,4 +106,61 @@ test('discoverCrashLogsForGame marks generated sample logs and sorts them last',
   const real = logs.find((l) => l.fileName === 'LogOutput.log');
   assert.ok(real && !real.isSample, '真实日志不应被标成示例');
   assert.ok(!logs[0].isSample, '真实日志应排在示例日志前面');
+});
+
+test('detectWitcherEdition distinguishes Next-Gen and Classic layouts', () => {
+  const ng = fs.mkdtempSync(path.join(root, 'ng-'));
+  write(ng, 'bin/x64_dx12/witcher3.exe', 'x');
+  assert.equal(detectWitcherEdition(makeWitcherGame(ng)), 'nextgen');
+  const cl = fs.mkdtempSync(path.join(root, 'cl-'));
+  write(cl, 'bin/x64/witcher3.exe', 'x');
+  assert.equal(detectWitcherEdition(makeWitcherGame(cl)), 'classic');
+});
+
+test('CLASSIC-labelled mod on a Next-Gen game is flagged as incompatible', () => {
+  const gameDir = fs.mkdtempSync(path.join(root, 'ng-compat-'));
+  write(gameDir, 'bin/x64_dx12/witcher3.exe', 'x');
+  const mods = [{ id: 'm1', name: 'Auto Apply Oils (CLASSIC)', fullName: '', description: '', files: [] }];
+  const map = computeModDiagnostics(makeWitcherGame(gameDir), mods, []);
+  assert.ok(map.m1 && map.m1.some((i) => i.id === 'compat-classic-on-nextgen' && i.severity === 'fail'));
+});
+
+test('script mod calling missing symbols / diverging from current scripts is flagged', () => {
+  const gameDir = fs.mkdtempSync(path.join(root, 'ng-script-'));
+  write(gameDir, 'bin/x64_dx12/witcher3.exe', 'x');
+  const baseLines = Array.from({ length: 60 }, (_, i) => `line_${i}();`).join('\n');
+  write(gameDir, 'content/content0/scripts/game/base.ws', `function BaseFunc()\n{\n${baseLines}\n}\n`);
+  const filesDir = fs.mkdtempSync(path.join(root, 'modfiles-'));
+  const modLines = Array.from({ length: 60 }, (_, i) => `old_line_${i}();`).join('\n');
+  write(filesDir, 'Mods/modX/content/scripts/game/base.ws', `function BaseFunc()\n{\n  MissingOldFunc();\n${modLines}\n}\n`);
+  const mods = [
+    {
+      id: 'm2',
+      name: 'Old script mod',
+      fullName: '',
+      description: '',
+      files: ['Mods/modX/content/scripts/game/base.ws'],
+    },
+  ];
+  const map = computeModDiagnostics(makeWitcherGame(gameDir), mods, [], () => filesDir);
+  assert.ok(map.m2 && map.m2.some((i) => i.id === 'compat-missing-symbols'));
+  assert.ok(map.m2 && map.m2.some((i) => i.id === 'compat-script-outdated'));
+});
+
+test('a properly ported script (based on current game scripts) is not flagged', () => {
+  const gameDir = fs.mkdtempSync(path.join(root, 'ng-script-ok-'));
+  write(gameDir, 'bin/x64_dx12/witcher3.exe', 'x');
+  const baseLines = Array.from({ length: 60 }, (_, i) => `line_${i}();`).join('\n');
+  write(gameDir, 'content/content0/scripts/game/base.ws', `function BaseFunc()\n{\n${baseLines}\n}\n`);
+  const filesDir = fs.mkdtempSync(path.join(root, 'modfiles-ok-'));
+  write(
+    filesDir,
+    'Mods/modX/content/scripts/game/base.ws',
+    `function BaseFunc()\n{\n${baseLines}\n  // ported hook\n  line_0();\n}\n`
+  );
+  const mods = [
+    { id: 'm3', name: 'Ported mod (Next-Gen 移植版)', fullName: '', description: '', files: ['Mods/modX/content/scripts/game/base.ws'] },
+  ];
+  const map = computeModDiagnostics(makeWitcherGame(gameDir), mods, [], () => filesDir);
+  assert.equal(map.m3, undefined, JSON.stringify(map.m3));
 });

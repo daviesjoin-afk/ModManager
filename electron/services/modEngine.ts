@@ -4546,7 +4546,8 @@ export class ModEngine {
     return computeModDiagnostics(
       game,
       this.state.modsByGame[gameId] ?? [],
-      this.state.deployedByGame[gameId] ?? []
+      this.state.deployedByGame[gameId] ?? [],
+      (modId) => this.getModStagingPath(gameId, modId)
     );
   }
 

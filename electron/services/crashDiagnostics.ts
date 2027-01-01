@@ -900,12 +900,12 @@ export function inspectModDeploymentRisks(
   }
 
   const scriptMods = [...folders.entries()].filter(([, s]) => s.scriptFiles > 0);
-  if (scriptMods.length > 0) {
+  if (scriptMods.length > 1) {
     items.push({
       id: 'witcher-scripts-need-merge',
       category: 'mods',
       title: `${scriptMods.length} 个 Mod 包含 .ws 脚本（需要 Script Merger 合并）`,
-      status: scriptMods.length > 1 ? 'fail' : 'warn',
+      status: 'fail',
       detail: `涉及：${scriptMods.slice(0, 4).map(([n, s]) => `mods/${n} (${s.scriptFiles} 个脚本)`).join('、')}`,
       recommendation:
         '脚本类 Mod 必须用 Script Merger 合并冲突脚本，否则进入游戏读取存档时会闪退；多个脚本 Mod 直接叠放几乎必崩。',

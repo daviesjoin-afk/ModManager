@@ -16,18 +16,217 @@ import type {
  * - 《巫师3》专项：mods 根目录散落文件、缺少 content/ 目录、.bundle 不在 content/ 下、
  *   包含 .ws 脚本需要 Script Merger 合并、文件夹命名不规范。
  */
+export type WitcherEdition = 'nextgen' | 'classic' | 'unknown';
+
+/** 识别《巫师3》是重制版（Next-Gen 4.x，bin/x64_dx12）还是经典版（1.32，bin/x64） */
+export function detectWitcherEdition(game: GameConfig): WitcherEdition {
+  if (!game.installPath || !fs.existsSync(game.installPath)) return 'unknown';
+  if (
+    fs.existsSync(path.join(game.installPath, 'bin', 'x64_dx12')) ||
+    fs.existsSync(path.join(game.installPath, 'bin', 'x64_dx12', 'witcher3.exe'))
+  ) {
+    return 'nextgen';
+  }
+  if (fs.existsSync(path.join(game.installPath, 'bin', 'x64', 'witcher3.exe'))) return 'classic';
+  return 'unknown';
+}
+
+interface GameScriptIndex {
+  identifiers: Set<string>;
+  baseLines: Map<string, Set<string>>;
+  builtAt: number;
+}
+
+const gameScriptIndexCache = new Map<string, GameScriptIndex>();
+const GAME_SCRIPT_INDEX_TTL_MS = 10 * 60 * 1000;
+
+/** 读取当前游戏自带的脚本源码（Next-Gen 版随游戏附带 loose .ws），建立标识符集合与按路径的行集合索引 */
+function getGameScriptIndex(installPath: string): GameScriptIndex | null {
+  const scriptsRoot = path.join(installPath, 'content', 'content0', 'scripts');
+  if (!fs.existsSync(scriptsRoot)) return null;
+  const cached = gameScriptIndexCache.get(scriptsRoot);
+  if (cached && Date.now() - cached.builtAt < GAME_SCRIPT_INDEX_TTL_MS) return cached;
+
+  const identifiers = new Set<string>();
+  const baseLines = new Map<string, Set<string>>();
+  const walk = (dir: string): void => {
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const entry of entries) {
+      const abs = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(abs);
+        continue;
+      }
+      if (!entry.name.toLowerCase().endsWith('.ws')) continue;
+      let text = '';
+      try {
+        text = fs.readFileSync(abs, 'utf-8');
+      } catch {
+        continue;
+      }
+      for (const m of text.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)) identifiers.add(m[0]);
+      const rel = path.relative(scriptsRoot, abs).split(path.sep).join('/').toLowerCase();
+      const lines = new Set<string>();
+      for (const line of text.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (trimmed) lines.add(trimmed);
+      }
+      baseLines.set(rel, lines);
+    }
+  };
+  walk(scriptsRoot);
+
+  const index: GameScriptIndex = { identifiers, baseLines, builtAt: Date.now() };
+  gameScriptIndexCache.set(scriptsRoot, index);
+  return index;
+}
+
+const SCRIPT_KEYWORDS = new Set([
+  'if', 'for', 'while', 'switch', 'return', 'new', 'delete', 'super', 'this',
+  'sizeof', 'true', 'false', 'null', 'none', 'else', 'case', 'default', 'break', 'continue',
+]);
+
+/**
+ * Mod 与当前游戏版本的适配检查（主要针对《巫师3》）：
+ * 1) 名称/简介带 CLASSIC / 1.3x 的 Mod 装到重制版（或反之）→ 直接判定不匹配；
+ * 2) 脚本调用了当前游戏脚本里不存在的函数 → 大概率是旧版脚本；
+ * 3) 覆盖游戏原生脚本的 .ws 与当前游戏同名脚本差异过大 → 可能基于旧版脚本修改。
+ */
+function checkModCompatibility(
+  mod: InstalledMod,
+  filesDir: string | null,
+  edition: WitcherEdition,
+  index: GameScriptIndex | null
+): ModDiagnosticIssue[] {
+  const issues: ModDiagnosticIssue[] = [];
+  const label = [mod.name, mod.fullName, mod.description].filter(Boolean).join(' ');
+  const saysClassic = /\bclassic\b|1\.3[0-2]/i.test(label);
+  const saysNextGen = /next[\s-]?gen|重制版|次世代|4\.0[0-9]/i.test(label);
+
+  if (edition === 'nextgen' && saysClassic && !saysNextGen) {
+    issues.push({
+      id: 'compat-classic-on-nextgen',
+      severity: 'fail',
+      title: '标注为 CLASSIC（旧版 1.32）的 Mod，与当前重制版游戏不匹配',
+      detail:
+        '当前游戏是重制版（Next-Gen 4.x），该 Mod 标注为 CLASSIC 版，旧版脚本/资源在重制版上通常会在加载存档时闪退。',
+      recommendation: '换用该 Mod 的 Next-Gen / 重制版适配版，或禁用此 Mod。',
+    });
+  } else if (edition === 'classic' && saysNextGen && !saysClassic) {
+    issues.push({
+      id: 'compat-nextgen-on-classic',
+      severity: 'warn',
+      title: '标注为 Next-Gen / 重制版的 Mod，当前游戏是经典版（1.32）',
+      detail: '当前游戏未检测到 bin/x64_dx12（经典版结构），该 Mod 标注为 Next-Gen / 重制版适配。',
+      recommendation: '换用经典版（CLASSIC）的 Mod 文件，或确认游戏已升级到重制版。',
+    });
+  }
+
+  if (!filesDir || !index) return issues;
+
+  const scriptFiles = (mod.files || []).filter((f) => f.toLowerCase().endsWith('.ws'));
+  if (scriptFiles.length === 0) return issues;
+
+  const defined = new Set<string>();
+  const contents: Array<{ rel: string; text: string }> = [];
+  for (const rel of scriptFiles) {
+    const abs = path.join(filesDir, ...rel.split(/[\\/]/));
+    let text = '';
+    try {
+      if (!fs.existsSync(abs)) continue;
+      text = fs.readFileSync(abs, 'utf-8');
+    } catch {
+      continue;
+    }
+    contents.push({ rel, text });
+    for (const m of text.matchAll(/\b(?:function|event)\s+([A-Za-z_][A-Za-z0-9_]*)/g)) defined.add(m[1]);
+    for (const m of text.matchAll(/\bclass\s+([A-Za-z_][A-Za-z0-9_]*)/g)) defined.add(m[1]);
+  }
+  if (contents.length === 0) return issues;
+
+  const missing = new Set<string>();
+  for (const { text } of contents) {
+    for (const m of text.matchAll(/\b([A-Za-z_][A-Za-z0-9_]*)\s*\(/g)) {
+      const name = m[1];
+      if (SCRIPT_KEYWORDS.has(name) || defined.has(name)) continue;
+      if (!index.identifiers.has(name)) missing.add(name);
+    }
+  }
+  if (missing.size > 0) {
+    issues.push({
+      id: 'compat-missing-symbols',
+      severity: 'warn',
+      title: `脚本引用了当前游戏版本里不存在的 ${missing.size} 个函数`,
+      detail: Array.from(missing).slice(0, 8).join('、') + (missing.size > 8 ? ' 等' : ''),
+      recommendation: '该脚本可能按旧版游戏编写，建议换用适配当前版本的版本，或不要启用它的脚本。',
+    });
+  }
+
+  for (const { rel, text } of contents) {
+    const match = rel.replace(/\\/g, '/').match(/content\/scripts\/(.+)$/i);
+    if (!match) continue;
+    const baseLines = index.baseLines.get(match[1].toLowerCase());
+    if (!baseLines || baseLines.size === 0) continue;
+    const modLines = new Set<string>();
+    for (const line of text.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (trimmed) modLines.add(trimmed);
+    }
+    if (modLines.size < 40) continue;
+    let common = 0;
+    for (const line of modLines) if (baseLines.has(line)) common += 1;
+    const ratio = common / modLines.size;
+    if (ratio < 0.5) {
+      issues.push({
+        id: 'compat-script-outdated',
+        severity: 'warn',
+        title: `${path.basename(rel)} 与当前游戏版本脚本差异很大（仅 ${Math.round(ratio * 100)}% 行一致）`,
+        detail: rel,
+        recommendation:
+          '这个脚本很可能是按旧版游戏脚本修改的，直接覆盖到新版游戏容易在加载时闪退；建议换用适配当前版本的版本。',
+      });
+    }
+  }
+
+  return issues;
+}
+
 export function computeModDiagnostics(
   game: GameConfig,
   mods: InstalledMod[],
-  deployed: DeployedFileRecord[]
+  deployed: DeployedFileRecord[],
+  getStagingFilesDir?: (modId: string) => string | null
 ): ModDiagnosticMap {
   const map: ModDiagnosticMap = {};
-  if (!game.installPath || !fs.existsSync(game.installPath) || deployed.length === 0) return map;
-
   const push = (modId: string, issue: ModDiagnosticIssue): void => {
     if (!modId) return;
     (map[modId] ??= []).push(issue);
   };
+
+  const isWitcher =
+    /witcher|巫师/i.test(game.name) ||
+    /thewitcher3/i.test(game.installPath || '') ||
+    (game.nexusDomain || '').toLowerCase() === 'thewitcher3';
+
+  // 0) 游戏版本适配检查（按 Mod 归组，不要求已部署）
+  if (isWitcher) {
+    const edition = detectWitcherEdition(game);
+    const index = game.installPath ? getGameScriptIndex(game.installPath) : null;
+    for (const mod of mods) {
+      const filesDir = getStagingFilesDir ? getStagingFilesDir(mod.id) : null;
+      for (const issue of checkModCompatibility(mod, filesDir, edition, index)) {
+        push(mod.id, issue);
+      }
+    }
+  }
+
+  if (!game.installPath || !fs.existsSync(game.installPath) || deployed.length === 0) return map;
+
   const relOf = (rec: DeployedFileRecord): string => rec.relativePath.replace(/\\/g, '/');
 
   // 1) 0 字节部署文件
@@ -48,10 +247,6 @@ export function computeModDiagnostics(
     }
   }
 
-  const isWitcher =
-    /witcher|巫师/i.test(game.name) ||
-    /thewitcher3/i.test(game.installPath) ||
-    (game.nexusDomain || '').toLowerCase() === 'thewitcher3';
   if (!isWitcher) return map;
 
   interface FolderStat {
@@ -127,14 +322,13 @@ export function computeModDiagnostics(
           recommendation: '把 content/ 整体放到 Mod 文件夹下；位置放错会在加载资源包时直接闪退。',
         });
       }
-      if (stat.scriptFiles > 0) {
+      // 只有 2 个及以上脚本 Mod 并存时才需要 Script Merger；单个脚本 Mod 不报此提示（是否过旧由适配检查判断）
+      if (stat.scriptFiles > 0 && scriptModCount >= 2) {
         push(modId, {
           id: 'scripts-need-merge',
-          severity: scriptModCount >= 2 ? 'fail' : 'warn',
+          severity: 'fail',
           title: `包含 ${stat.scriptFiles} 个 .ws 脚本，需要 Script Merger 合并`,
-          detail: `mods/${stat.folder}/content/scripts${
-            scriptModCount >= 2 ? `（当前共有 ${scriptModCount} 个脚本 Mod，直接叠放几乎必崩）` : ''
-          }`,
+          detail: `mods/${stat.folder}/content/scripts（当前共有 ${scriptModCount} 个脚本 Mod，直接叠放几乎必崩）`,
           recommendation: '脚本类 Mod 必须用 Script Merger 合并冲突脚本，否则读取存档时会闪退。',
         });
       }
