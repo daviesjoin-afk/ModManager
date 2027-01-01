@@ -1,6 +1,6 @@
 {
   "name": "star-modmanager",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "author": "Star_Modmanager",
   "description": "Star_Modmanager — 通用多游戏沉浸式 Mod 管理器，支持在线浏览、一键安全安装与内置热更新",
   "main": "dist-electron/main.cjs",

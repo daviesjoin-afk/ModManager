@@ -22,8 +22,8 @@
 
 前往本仓库右侧 **[Releases](https://github.com/daviesjoin-afk/ModManager/releases)** 页面下载最新版本：
 
-- **`Star_Modmanager-Setup-1.1.2.exe`（推荐 · 标准安装版）**：支持自定义安装目录、创建桌面快捷方式与自动注册 `nxm://` 协议。
-- **`Star_Modmanager-1.1.2-Portable.exe`（免安装便携版）**：单文件双击即用，同样会在启动时自动注册 `nxm://` 协议。
+- **`Star_Modmanager-Setup-1.1.4.exe`（推荐 · 标准安装版）**：支持自定义安装目录、创建桌面快捷方式与自动注册 `nxm://` 协议。
+- **`Star_Modmanager-1.1.4-Portable.exe`（免安装便携版）**：单文件双击即用，同样会在启动时自动注册 `nxm://` 协议。
 
 ---
 
@@ -191,8 +191,8 @@ npm run pack:exe
 ```
 
 打包产物输出至 `release/` 目录：
-- `release/Star_Modmanager-Setup-1.1.2.exe`（NSIS 安装版）
-- `release/Star_Modmanager-1.1.2-Portable.exe`（免安装便携版）
+- `release/Star_Modmanager-Setup-1.1.4.exe`（NSIS 安装版）
+- `release/Star_Modmanager-1.1.4-Portable.exe`（免安装便携版）
 - `release/win-unpacked/Star_Modmanager.exe`（绿色解压直开版）
 
 ## 技术栈
