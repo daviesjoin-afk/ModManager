@@ -212,7 +212,10 @@ export const DownloadsDrawer: React.FC<DownloadsDrawerProps> = ({
                       {task.status === 'error' && (
                         <XCircle className="w-4 h-4 text-[#E11D48] shrink-0" />
                       )}
-                      {(task.status === 'error' || task.status === 'completed') && onClearTasks && (
+                      {(task.status === 'error' ||
+                        task.status === 'completed' ||
+                        task.status === 'waiting-browser') &&
+                        onClearTasks && (
                         <button
                           type="button"
                           onClick={() => onClearTasks('all', [task.id])}

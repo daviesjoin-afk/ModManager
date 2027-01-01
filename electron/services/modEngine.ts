@@ -768,10 +768,18 @@ export class ModEngine {
         existing.executablePath = item.executablePath || existing.executablePath;
         existing.engine = item.engine;
         existing.modSubdir = item.modSubdir;
-        existing.coverImage = item.coverImage;
-        existing.thumbImage = item.thumbImage;
-        existing.steamAppId = item.steamAppId;
-        existing.storeSource = item.storeSource;
+        // 不要用扫描结果的占位海报覆盖已有的真实海报，也不要用空值清掉 steamAppId / 商店来源
+        if (item.coverImage && (!existing.coverImage || existing.coverImage.startsWith('./covers/'))) {
+          existing.coverImage = item.coverImage;
+        }
+        if (
+          item.thumbImage &&
+          (!existing.thumbImage || existing.thumbImage.startsWith('./covers/'))
+        ) {
+          existing.thumbImage = item.thumbImage;
+        }
+        existing.steamAppId = item.steamAppId || existing.steamAppId;
+        existing.storeSource = item.storeSource || existing.storeSource;
         existing.isSandbox = false;
         if (item.thunderstoreCommunity && !existing.thunderstoreCommunity) {
           existing.thunderstoreCommunity = item.thunderstoreCommunity;

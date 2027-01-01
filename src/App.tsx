@@ -433,14 +433,18 @@ export const App: React.FC = () => {
 
   const handleSetModTargetSubdir = async (modId: string, targetSubdir: string | null) => {
     if (!activeGame) return;
-    await starApi.setModTargetSubdir(activeGame.id, modId, targetSubdir);
-    await refreshState();
-    toast.success(
-      targetSubdir === null
-        ? '已恢复引擎智能目录识别'
-        : `已将部署目标目录设为：/${targetSubdir || '游戏根目录'}`,
-      { description: '点击“部署生效”即可按新目录落盘' }
-    );
+    try {
+      await starApi.setModTargetSubdir(activeGame.id, modId, targetSubdir);
+      await refreshState();
+      toast.success(
+        targetSubdir === null
+          ? '已恢复引擎智能目录识别'
+          : `已将部署目标目录设为：/${targetSubdir || '游戏根目录'}`,
+        { description: '点击“部署生效”即可按新目录落盘' }
+      );
+    } catch (err) {
+      toast.error(`修改部署目标目录失败：${cleanErrorMessage(err)}`);
+    }
   };
 
   const handleImportLocalMod = async () => {

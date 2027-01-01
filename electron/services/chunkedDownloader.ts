@@ -455,6 +455,18 @@ async function singleStreamResumableDownload(
 
       let appendMode = false;
       if (useResume && res.status === 206) {
+        const rangeStart = parseContentRangeStart(res.headers.get('content-range'));
+        const expectedStart = downloaded;
+        if (rangeStart !== null && rangeStart !== expectedStart) {
+          // 服务端没按请求的起点返回：丢弃这次响应并从头下载，避免把错误的字节拼到断点后面
+          try {
+            await res.body.cancel();
+          } catch {
+            // ignore
+          }
+          downloaded = 0;
+          throw new Error(`断点续传起始偏移不匹配 (${rangeStart} != ${expectedStart})，改为重新下载`);
+        }
         appendMode = true;
         const rangeTotal = parseContentRangeTotal(res.headers.get('content-range'));
         if (rangeTotal > 0) totalBytes = rangeTotal;
@@ -511,6 +523,11 @@ async function singleStreamResumableDownload(
           fileStream.end(() => resolve());
           fileStream.on('error', reject);
         });
+      }
+
+      // 流正常结束但字节数不足（Content-Range 声明的总长 / 探测到的总长）：判定不完整并进入续传重试
+      if (totalBytes > 0 && downloaded < totalBytes) {
+        throw new Error(`下载不完整（${downloaded}/${totalBytes} 字节），准备断点续传`);
       }
 
       // Done! Atomic rename to final destination
