@@ -15,7 +15,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "release:win": "npm run build && electron-builder --win --publish always",
-    "test:update": "node --test scripts/update-regression.test.mjs scripts/description-regression.test.mjs scripts/preflight-regression.test.mjs scripts/target-dir-regression.test.mjs scripts/single-stream-download.test.mjs"
+    "test:update": "node --test scripts/update-regression.test.mjs scripts/description-regression.test.mjs scripts/preflight-regression.test.mjs scripts/target-dir-regression.test.mjs scripts/single-stream-download.test.mjs scripts/translator-regression.test.mjs"
   },
   "build": {
     "appId": "com.star.modmanager",
