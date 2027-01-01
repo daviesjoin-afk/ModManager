@@ -77,6 +77,19 @@ function pickAsset(
   return undefined;
 }
 
+/** 校验文件头是否为 Windows PE（MZ），防止把镜像返回的 HTML 错误页当成安装包 */
+export function hasWindowsExeHeader(filePath: string): boolean {
+  try {
+    const fd = fs.openSync(filePath, 'r');
+    const head = Buffer.alloc(2);
+    const read = fs.readSync(fd, head, 0, 2, 0);
+    fs.closeSync(fd);
+    return read === 2 && head[0] === 0x4d && head[1] === 0x5a;
+  } catch {
+    return false;
+  }
+}
+
 export class AppUpdater {
   private userDataDir: string;
   private currentVersion: string;
@@ -490,6 +503,10 @@ export class AppUpdater {
           throw new Error(`安装包大小校验失败（期望 ${asset.size} 字节，实际 ${finalSize} 字节）`);
         }
       }
+      if (!hasWindowsExeHeader(partPath)) {
+        fs.rmSync(partPath, { force: true });
+        throw new Error('下载的更新包不是有效的 Windows 安装程序（文件头校验失败）');
+      }
       fs.rmSync(dest, { force: true });
       fs.renameSync(partPath, dest);
 
@@ -563,6 +580,17 @@ export class AppUpdater {
     }
     if (!res.ok || !res.body) {
       throw new Error(`HTTP ${res.status} ${res.statusText || ''}`.trim());
+    }
+
+    // 部分镜像/代理出错时会返回 200 + HTML 错误页，不能写进 .part 当成安装包
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('text/html')) {
+      try {
+        await res.body.cancel();
+      } catch {
+        // ignore
+      }
+      throw new Error('镜像返回了网页而不是安装包');
     }
 
     const contentLength = Number(res.headers.get('content-length') || 0);

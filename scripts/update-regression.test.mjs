@@ -143,3 +143,23 @@ test('Atom fallback skips prerelease tags', () => {
   assert.equal(info.latestVersion, '1.1.0');
   assert.equal(info.tagName, 'v1.1.0');
 });
+
+test('hasWindowsExeHeader rejects HTML error pages', () => {
+  const stub = path.join(root, 'electron-stub2.cjs');
+  fs.writeFileSync(stub, 'module.exports = { shell: { openPath: async () => "" } };');
+  const out = path.join(root, 'appUpdater2.test.cjs');
+  buildSync({
+    entryPoints: ['electron/services/appUpdater.ts'],
+    outfile: out,
+    platform: 'node',
+    bundle: true,
+    alias: { electron: stub },
+  });
+  const { hasWindowsExeHeader } = require(out);
+  const ok = path.join(root, 'ok.exe');
+  fs.writeFileSync(ok, Buffer.from([0x4d, 0x5a, 0x90, 0x00]));
+  const bad = path.join(root, 'bad.exe');
+  fs.writeFileSync(bad, '<html>502 bad gateway</html>');
+  assert.equal(hasWindowsExeHeader(ok), true);
+  assert.equal(hasWindowsExeHeader(bad), false);
+});
