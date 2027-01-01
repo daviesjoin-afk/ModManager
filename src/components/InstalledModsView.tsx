@@ -29,6 +29,7 @@ import type {
   FrameworkStatusItem,
   GameConfig,
   InstalledMod,
+  ModDiagnosticMap,
   ModUpdateInfo,
 } from '@shared/types';
 import { ENGINE_PRESETS } from '@shared/types';
@@ -46,6 +47,7 @@ interface InstalledModsViewProps {
   dependencyIssues: DependencyIssue[];
   frameworks: FrameworkStatusItem[];
   updates: ModUpdateInfo[];
+  modDiagnostics?: ModDiagnosticMap;
   isCheckingUpdates: boolean;
   installingFrameworkId: string | null;
   isResolvingDeps: boolean;
@@ -78,6 +80,7 @@ export const InstalledModsView: React.FC<InstalledModsViewProps> = ({
   dependencyIssues,
   frameworks,
   updates,
+  modDiagnostics,
   isCheckingUpdates,
   installingFrameworkId,
   isResolvingDeps,
@@ -695,6 +698,27 @@ export const InstalledModsView: React.FC<InstalledModsViewProps> = ({
                             </span>
                           </span>
                         )}
+                        {(() => {
+                          const issues = modDiagnostics?.[mod.id] ?? [];
+                          if (issues.length === 0) return null;
+                          const worst = issues.some((i) => i.severity === 'fail');
+                          return (
+                            <span
+                              className={`inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-medium ${
+                                worst
+                                  ? 'bg-[#FFF1F2] text-[#BE123C]'
+                                  : 'bg-[#FEF3C7] text-[#B45309]'
+                              }`}
+                              title={issues.map((i) => `${i.title}：${i.detail}`).join(' | ')}
+                            >
+                              <AlertTriangle className="w-3 h-3" />
+                              <span>
+                                {issues[0].title}
+                                {issues.length > 1 ? ` +${issues.length - 1}` : ''}
+                              </span>
+                            </span>
+                          );
+                        })()}
                       </div>
                       <div className="mt-0.5 flex items-center gap-2 text-[12px] text-[#71717A] truncate">
                         <span>{mod.author}</span>
@@ -832,6 +856,51 @@ export const InstalledModsView: React.FC<InstalledModsViewProps> = ({
                 {selectedMod.description}
               </p>
             </div>
+
+            {(() => {
+              const issues = modDiagnostics?.[selectedMod.id] ?? [];
+              if (issues.length === 0) return null;
+              return (
+                <div className="rounded-2xl p-4 bg-white border border-[#EAECEF] space-y-2.5">
+                  <h4 className="text-[12.5px] font-semibold text-[#9F1239] flex items-center gap-1.5">
+                    <AlertTriangle className="w-3.5 h-3.5 text-[#E11D48]" />
+                    <span>风险提示（{issues.length}）</span>
+                  </h4>
+                  <div className="space-y-2">
+                    {issues.map((issue) => (
+                      <div
+                        key={issue.id}
+                        className={`rounded-xl px-3 py-2 border ${
+                          issue.severity === 'fail'
+                            ? 'bg-[#FFF1F2] border-[#FECDD3]'
+                            : 'bg-[#FFFBEB] border-[#FDE68A]'
+                        }`}
+                      >
+                        <div
+                          className={`text-[12.5px] font-semibold ${
+                            issue.severity === 'fail' ? 'text-[#9F1239]' : 'text-[#92400E]'
+                          }`}
+                        >
+                          {issue.title}
+                        </div>
+                        <div
+                          className={`mt-0.5 text-[11.5px] break-words ${
+                            issue.severity === 'fail' ? 'text-[#881337]' : 'text-[#92400E]'
+                          }`}
+                        >
+                          {issue.detail}
+                        </div>
+                        {issue.recommendation && (
+                          <div className="mt-1 text-[11.5px] text-[#71717A] leading-relaxed">
+                            {issue.recommendation}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Per-Mod Custom Target Directory Control */}
             <div className="rounded-2xl p-4 bg-white border border-[#EAECEF] space-y-2.5">

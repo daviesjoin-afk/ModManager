@@ -23,6 +23,7 @@ import type {
   GameConfig,
   GameProfile,
   InstalledMod,
+  ModDiagnosticMap,
   ModUpdateInfo,
   NexusRequirementItem,
   NexusRequirementsInstallResult,
@@ -136,6 +137,7 @@ export interface StarAPI {
     gameId: string,
     modId: string
   ) => Promise<{ found: boolean; description: string; sourceFile?: string }>;
+  getModDiagnostics: (gameId: string) => Promise<ModDiagnosticMap>;
 
   // Local & Online Mod operations
   installLocalMod: (gameId: string, sourcePath: string) => Promise<InstalledMod | null>;
@@ -243,6 +245,7 @@ export interface StarAPI {
   // Crash Diagnostics & 50/50 Bisect
   runPreflightCheck: (gameId: string) => Promise<PreflightReport>;
   discoverCrashLogs: (gameId: string) => Promise<DiscoveredCrashLog[]>;
+  clearSampleCrashLogs: (gameId: string) => Promise<{ removed: number }>;
   analyzeCrashLogFile: (gameId: string, filePath: string) => Promise<CrashLogAnalysis>;
   analyzeCrashLogText: (
     gameId: string,
@@ -324,6 +327,7 @@ const api: StarAPI = {
     ipcRenderer.invoke('mod:setTargetSubdir', gameId, modId, targetSubdir),
   refreshModDescription: (gameId, modId) =>
     ipcRenderer.invoke('mod:refreshDescription', gameId, modId),
+  getModDiagnostics: (gameId) => ipcRenderer.invoke('mod:diagnostics', gameId),
 
   installLocalMod: (gameId, sourcePath) => ipcRenderer.invoke('mod:installLocal', gameId, sourcePath),
   installOnlineMod: (gameId, item, options) =>
@@ -388,6 +392,7 @@ const api: StarAPI = {
 
   runPreflightCheck: (gameId) => ipcRenderer.invoke('diag:preflight', gameId),
   discoverCrashLogs: (gameId) => ipcRenderer.invoke('diag:discoverLogs', gameId),
+  clearSampleCrashLogs: (gameId) => ipcRenderer.invoke('diag:clearSampleLogs', gameId),
   analyzeCrashLogFile: (gameId, filePath) =>
     ipcRenderer.invoke('diag:analyzeFile', gameId, filePath),
   analyzeCrashLogText: (gameId, rawText, label) =>

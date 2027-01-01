@@ -138,6 +138,7 @@ const webFallbackAPI: StarAPI = {
   setModTargetSubdir: (gameId, modId, targetSubdir) =>
     rpc('setModTargetSubdir', gameId, modId, targetSubdir),
   refreshModDescription: (gameId, modId) => rpc('refreshModDescription', gameId, modId),
+  getModDiagnostics: (gameId) => rpc('getModDiagnostics', gameId),
   installFromNxmUrl: (rawUrl, preferredGameId) => rpc('installFromNxmUrl', rawUrl, preferredGameId),
   getNexusModFiles: (domain, modId) => rpc('getNexusModFiles', domain, modId),
 
@@ -215,6 +216,7 @@ const webFallbackAPI: StarAPI = {
 
   runPreflightCheck: (gameId) => rpc('runPreflightCheck', gameId),
   discoverCrashLogs: (gameId) => rpc('discoverCrashLogs', gameId),
+  clearSampleCrashLogs: (gameId) => rpc('clearSampleCrashLogs', gameId),
   analyzeCrashLogFile: (gameId, filePath) => rpc('analyzeCrashLogFile', gameId, filePath),
   analyzeCrashLogText: (gameId, rawText, label) =>
     rpc('analyzeCrashLogText', gameId, rawText, label),

@@ -250,6 +250,7 @@ function registerIpcHandlers(): void {
   ipcMain.handle('mod:refreshDescription', (_e, gameId, modId) =>
     engine.refreshModDescription(gameId, modId)
   );
+  ipcMain.handle('mod:diagnostics', (_e, gameId) => engine.getModDiagnostics(gameId));
 
   ipcMain.handle('mod:installLocal', (_e, gameId, sourcePath) =>
     engine.installLocalMod(gameId, sourcePath)
@@ -326,6 +327,7 @@ function registerIpcHandlers(): void {
   // Crash Diagnostics & 50/50 Bisect
   ipcMain.handle('diag:preflight', (_e, gameId) => engine.runPreflightCheck(gameId));
   ipcMain.handle('diag:discoverLogs', (_e, gameId) => engine.discoverCrashLogs(gameId));
+  ipcMain.handle('diag:clearSampleLogs', (_e, gameId) => engine.clearSampleCrashLogs(gameId));
   ipcMain.handle('diag:analyzeFile', (_e, gameId, filePath) =>
     engine.analyzeCrashLogFile(gameId, filePath)
   );

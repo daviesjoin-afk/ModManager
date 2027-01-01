@@ -35,6 +35,7 @@ import type {
 } from '../../shared/types';
 import { ENGINE_PRESETS } from '../../shared/types';
 import { readModDescriptionFromDir } from './modDescription';
+import { computeModDiagnostics } from './modDiagnostics';
 import {
   cleanSubdir,
   compareVersions,
@@ -4519,6 +4520,34 @@ export class ModEngine {
   discoverCrashLogs(gameId: string): DiscoveredCrashLog[] {
     const game = this.getGameOrThrow(gameId);
     return discoverCrashLogsForGame(game, this.userDataDir);
+  }
+
+  /** 删除「生成模拟崩溃日志」产生的示例日志（不影响游戏真实日志） */
+  clearSampleCrashLogs(gameId: string): { removed: number } {
+    this.getGameOrThrow(gameId);
+    const dir = path.join(this.userDataDir, 'sample-logs', gameId);
+    let removed = 0;
+    try {
+      if (fs.existsSync(dir)) {
+        removed = fs.readdirSync(dir).length;
+        fs.rmSync(dir, { recursive: true, force: true });
+      }
+    } catch {
+      // non-fatal
+    }
+    this.addLog('info', '已清理模拟示例崩溃日志', `删除 ${removed} 个示例文件`);
+    this.emitState();
+    return { removed };
+  }
+
+  /** 每个已安装 Mod 的本地风险提示（显示在已安装 Mod 页面） */
+  getModDiagnostics(gameId: string): Record<string, import('../../shared/types').ModDiagnosticIssue[]> {
+    const game = this.getGameOrThrow(gameId);
+    return computeModDiagnostics(
+      game,
+      this.state.modsByGame[gameId] ?? [],
+      this.state.deployedByGame[gameId] ?? []
+    );
   }
 
   analyzeCrashLogFile(gameId: string, filePath: string): CrashLogAnalysis {

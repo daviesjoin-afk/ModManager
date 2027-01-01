@@ -129,11 +129,12 @@ export const CrashDiagnosticsView: React.FC<CrashDiagnosticsViewProps> = ({
       try {
         const list = await starApi.discoverCrashLogs(game.id);
         setDiscoveredLogs(list);
-        if (autoAnalyzeLatest && list.length > 0) {
+        const latestRealLog = list.find((l) => !l.isSample);
+        if (autoAnalyzeLatest && latestRealLog) {
           setAnalyzing(true);
           setPasteMode(false);
           try {
-            const res = await starApi.analyzeCrashLogFile(game.id, list[0].filePath);
+            const res = await starApi.analyzeCrashLogFile(game.id, latestRealLog.filePath);
             setAnalysis(res);
           } catch (err) {
             onNotify('error', `解析日志失败：${err instanceof Error ? err.message : String(err)}`);
@@ -335,6 +336,24 @@ export const CrashDiagnosticsView: React.FC<CrashDiagnosticsViewProps> = ({
     [activeProfile, modMap]
   );
 
+  const realLogCount = discoveredLogs.filter((l) => !l.isSample).length;
+  const analyzedLogEntry = analysis?.filePath
+    ? discoveredLogs.find((l) => l.filePath === analysis.filePath)
+    : undefined;
+  const analyzedIsSample = Boolean(analyzedLogEntry?.isSample);
+
+  const handleClearSampleLogs = async () => {
+    try {
+      const res = await starApi.clearSampleCrashLogs(game.id);
+      onNotify('success', `已清理 ${res.removed} 个模拟示例日志`);
+      if (analyzedIsSample) setAnalysis(null);
+      await loadLogs();
+      await onStateMutated();
+    } catch (err) {
+      onNotify('error', `清理示例日志失败：${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
   return (
     <div className="flex-1 flex flex-col min-h-0 overflow-hidden bg-white">
       {/* Sub-navigation toolbar */}
@@ -353,7 +372,7 @@ export const CrashDiagnosticsView: React.FC<CrashDiagnosticsViewProps> = ({
                 id: 'logs',
                 label: '崩溃日志自动分析',
                 icon: FileSearch,
-                badge: discoveredLogs.length > 0 ? String(discoveredLogs.length) : undefined,
+                badge: realLogCount > 0 ? String(realLogCount) : undefined,
                 badgeTone: 'default',
               },
               {
@@ -650,15 +669,34 @@ export const CrashDiagnosticsView: React.FC<CrashDiagnosticsViewProps> = ({
                           <span className="font-mono-data text-[12.5px] font-semibold text-[#0D0D0D] truncate">
                             {log.fileName}
                           </span>
-                          <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#F4F4F5] text-[#52525B] shrink-0">
-                            {LOG_FORMAT_LABELS[log.logFormat]}
-                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {log.isSample && (
+                              <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#FFFBEB] border border-[#FDE68A] text-[#B45309] font-semibold">
+                                模拟示例 · 非真实日志
+                              </span>
+                            )}
+                            <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#F4F4F5] text-[#52525B]">
+                              {LOG_FORMAT_LABELS[log.logFormat]}
+                            </span>
+                          </div>
                         </div>
                         <div className="mt-1 flex items-center justify-between text-[11px] text-[#71717A]">
                           <span className="truncate">{log.relativeLocation}</span>
                           <span className="font-mono-data shrink-0 ml-2">
                             {formatBytes(log.sizeBytes)}
                           </span>
+                        </div>
+                        <div className="mt-1 flex items-center justify-between gap-2 text-[10.5px] text-[#9CA3AF]">
+                          <span className="font-mono-data truncate">
+                            {new Date(log.modifiedAt).toLocaleString('zh-CN', { hour12: false })}
+                          </span>
+                          {!log.isSample &&
+                            game.lastDeployedAt &&
+                            new Date(log.modifiedAt).getTime() < new Date(game.lastDeployedAt).getTime() && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-[#F4F4F5] text-[#71717A] shrink-0">
+                                早于最近部署
+                              </span>
+                            )}
                         </div>
                       </button>
                     );
@@ -716,6 +754,25 @@ export const CrashDiagnosticsView: React.FC<CrashDiagnosticsViewProps> = ({
 
               {analysis && (
                 <div className="space-y-4">
+                  {analyzedIsSample && (
+                    <div className="rounded-3xl bg-[#FFFBEB] border border-[#FDE68A] p-4 text-[12.5px] text-[#92400E] space-y-2">
+                      <div className="flex items-start gap-2 leading-relaxed">
+                        <AlertTriangle className="w-4 h-4 text-[#D97706] shrink-0 mt-0.5" />
+                        <div>
+                          这是由「生成模拟崩溃日志体验分析」生成的
+                          <b>示例日志</b>（内置模拟日志），不是游戏真实崩溃产生的记录；
+                          下面的崩溃特征与疑似 Mod 只用于演示归因流程，不能当作当前版本的崩溃结论。
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleClearSampleLogs}
+                        className="btn-tactile h-7 px-3 rounded-full bg-white border border-[#FDE68A] text-[#92400E] text-[11.5px] font-semibold cursor-pointer"
+                      >
+                        删除示例日志并重新扫描
+                      </button>
+                    </div>
+                  )}
                   <div className="rounded-3xl bg-[#FAFAFB] border border-[#EAECEF] p-5 space-y-2">
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <div className="flex items-center gap-2">

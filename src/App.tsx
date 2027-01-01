@@ -5,6 +5,7 @@ import type {
   AppSettings,
   AppStatePayload,
   AppUpdateInfo,
+  ModDiagnosticMap,
   DownloadTask,
   FrameworkStatusItem,
   GameConfig,
@@ -54,6 +55,7 @@ export const App: React.FC = () => {
   const [activeTab, setActiveTab] = useState<NavTab>('installed');
   const [tasks, setTasks] = useState<DownloadTask[]>([]);
   const [appUpdate, setAppUpdate] = useState<AppUpdateInfo | null>(null);
+  const [modDiagnostics, setModDiagnostics] = useState<ModDiagnosticMap>({});
   const updateToastShownRef = useRef(false);
   const [downloadsOpen, setDownloadsOpen] = useState(false);
   const [gameModal, setGameModal] = useState<'add' | 'edit' | null>(null);
@@ -228,6 +230,26 @@ export const App: React.FC = () => {
     () => (activeGame ? (appState?.deployedByGame[activeGame.id] ?? []) : []),
     [appState, activeGame]
   );
+
+  // 每个已安装 Mod 的本地风险提示（显示在已安装 Mod 列表与详情面板）
+  useEffect(() => {
+    if (!activeGame) {
+      setModDiagnostics({});
+      return;
+    }
+    let cancelled = false;
+    starApi
+      .getModDiagnostics(activeGame.id)
+      .then((map) => {
+        if (!cancelled) setModDiagnostics(map ?? {});
+      })
+      .catch(() => {
+        if (!cancelled) setModDiagnostics({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeGame?.id, activeGame?.lastDeployedAt, activeMods.length, activeDeployed.length]);
 
   const activeProfile = useMemo(
     () =>
@@ -955,6 +977,7 @@ export const App: React.FC = () => {
               onCheckUpdates={handleCheckUpdates}
               onUpdateMod={handleUpdateMod}
               onUpdateAllMods={handleUpdateAllMods}
+              modDiagnostics={modDiagnostics}
               onSetModTargetSubdir={handleSetModTargetSubdir}
               onRefreshDescription={async (modId) => {
                 const res = await starApi.refreshModDescription(activeGame.id, modId);

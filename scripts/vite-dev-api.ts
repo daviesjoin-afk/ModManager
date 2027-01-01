@@ -195,6 +195,9 @@ export function starDevApiPlugin(): Plugin {
             case 'refreshModDescription':
               result = eng.refreshModDescription(args[0] as string, args[1] as string);
               break;
+            case 'getModDiagnostics':
+              result = eng.getModDiagnostics(args[0] as string);
+              break;
             case 'installFromNxmUrl':
               result = await eng.installFromNxmUrl(
                 args[0] as string,
@@ -336,6 +339,9 @@ export function starDevApiPlugin(): Plugin {
               break;
             case 'discoverCrashLogs':
               result = eng.discoverCrashLogs(args[0] as string);
+              break;
+            case 'clearSampleCrashLogs':
+              result = eng.clearSampleCrashLogs(args[0] as string);
               break;
             case 'analyzeCrashLogFile':
               result = eng.analyzeCrashLogFile(args[0] as string, args[1] as string);

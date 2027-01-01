@@ -1665,12 +1665,21 @@ export function discoverCrashLogsForGame(game: GameConfig, userDataDir?: string)
   if (userDataDir) {
     const sampleDir = path.join(userDataDir, 'sample-logs', game.id);
     if (fs.existsSync(sampleDir)) {
+      const beforeCount = found.length;
       scanDirLogs(sampleDir, '内置模拟日志', 1);
+      for (let i = beforeCount; i < found.length; i++) {
+        found[i].isSample = true;
+      }
     }
   }
 
   return found
-    .sort((a, b) => new Date(b.modifiedAt).getTime() - new Date(a.modifiedAt).getTime())
+    .sort((a, b) => {
+      // 真实日志排在前面，模拟示例日志排在最后
+      const sampleDiff = Number(Boolean(a.isSample)) - Number(Boolean(b.isSample));
+      if (sampleDiff !== 0) return sampleDiff;
+      return new Date(b.modifiedAt).getTime() - new Date(a.modifiedAt).getTime();
+    })
     .slice(0, 25);
 }
 

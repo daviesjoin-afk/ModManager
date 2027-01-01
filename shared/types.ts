@@ -484,7 +484,20 @@ export interface DiscoveredCrashLog {
   sizeBytes: number;
   modifiedAt: string;
   logFormat: CrashLogAnalysis['logFormat'];
+  /** 由「生成模拟崩溃日志」写入的内置示例日志（不是游戏真实崩溃日志） */
+  isSample?: boolean;
 }
+
+export interface ModDiagnosticIssue {
+  id: string;
+  severity: 'warn' | 'fail';
+  title: string;
+  detail: string;
+  recommendation?: string;
+}
+
+/** 每个已安装 Mod 的风险提示（按 modId 分组），来自部署结构的本地检查 */
+export type ModDiagnosticMap = Record<string, ModDiagnosticIssue[]>;
 
 export interface ProcessCrashAlert {
   gameId: string;
