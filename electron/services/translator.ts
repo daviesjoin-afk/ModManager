@@ -31,8 +31,6 @@ export class TranslatorService {
   /** 各翻译源连续失败次数与冷却截止时间（毫秒时间戳），失败的源短时间内不再参与竞速 */
   private providerFailures: Record<string, number> = {};
   private providerCooldownUntil: Record<string, number> = {};
-  /** 微软 Edge 翻译免费令牌（约 10 分钟有效） */
-  private edgeToken: { token: string; expiresAt: number } | null = null;
 
   constructor(userDataDir: string) {
     this.cachePath = path.join(userDataDir, 'translation-cache.json');
@@ -134,51 +132,29 @@ export class TranslatorService {
     this.providerCooldownUntil[name] = 0;
   }
 
-  /** 微软 Edge 浏览器自带的免费翻译令牌（约 10 分钟有效，无需任何 Key） */
-  private async getEdgeTranslateToken(signal?: AbortSignal): Promise<string | null> {
-    if (this.edgeToken && this.edgeToken.expiresAt > Date.now() + 30_000) {
-      return this.edgeToken.token;
-    }
-    const res = await smartFetch('https://edge.microsoft.com/translate/auth', {
-      headers: { 'User-Agent': BROWSER_UA },
-      timeoutMs: 5000,
-      signal,
-    });
-    if (!res.ok) return null;
-    const token = (await res.text()).trim();
-    if (!token.startsWith('ey')) return null;
-    let expiresAt = Date.now() + 8 * 60 * 1000;
-    try {
-      const payload = JSON.parse(
-        Buffer.from(token.split('.')[1], 'base64url').toString('utf-8')
-      ) as { exp?: number };
-      if (payload.exp) expiresAt = payload.exp * 1000;
-    } catch {
-      // ignore malformed JWT payload, keep default expiry
-    }
-    this.edgeToken = { token, expiresAt };
-    return token;
-  }
-
+  /**
+   * 微软 Edge 翻译免费接口（新）：POST https://edge.microsoft.com/translate/translatetext
+   * 无需任何 Key / 令牌（旧的 edge.microsoft.com/translate/auth 已于 2026-07 下线），
+   * 请求体是 JSON 字符串数组，返回 [{translations:[{text}]}]。
+   * 该接口支持「外文 → 中文」整批翻译；中文 → 英文 会返回 500，调用方按方向跳过。
+   */
   private async translateBatchEdge(
     texts: string[],
     targetLang: string,
     signal?: AbortSignal
   ): Promise<string[] | null> {
     if (texts.length === 0) return [];
-    const token = await this.getEdgeTranslateToken(signal);
-    if (!token) return null;
-    const to = targetLang === 'zh-CN' ? 'zh-Hans' : 'en';
+    if (targetLang !== 'zh-CN') return null;
     const res = await smartFetch(
-      `https://api-edge.cognitive.microsofttranslator.com/translate?api-version=3.0&to=${to}`,
+      'https://edge.microsoft.com/translate/translatetext?to=zh-Hans&isEnterpriseClient=false',
       {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
           'User-Agent': BROWSER_UA,
         },
-        body: JSON.stringify(texts.map((t) => ({ Text: t }))),
+        body: JSON.stringify(texts),
         timeoutMs: 6000,
         signal,
       }
@@ -224,16 +200,11 @@ export class TranslatorService {
     );
   }
 
-  /**
-   * 多个免费翻译源并发竞速：谁先返回合法结果就用谁，其余请求立即中止。
-   * 连续失败的源冷却 3 分钟，避免每个批次都白等超时。
-   */
-  private async translateBatchFast(texts: string[], targetLang: string): Promise<string[] | null> {
-    const providers: Array<{ name: string; run: (signal: AbortSignal) => Promise<string[] | null> }> = [
-      { name: 'google', run: (s) => this.translateBatchGoogle(texts, targetLang, s) },
-      { name: 'edge', run: (s) => this.translateBatchEdge(texts, targetLang, s) },
-      { name: 'transmart', run: (s) => this.translateBatchTransmart(texts, targetLang, s) },
-    ];
+  /** 同一阶段内多个翻译源并发竞速：谁先返回合法结果就用谁，其余请求立即中止 */
+  private async raceProviders(
+    providers: Array<{ name: string; run: (signal: AbortSignal) => Promise<string[] | null> }>,
+    texts: string[]
+  ): Promise<string[] | null> {
     const now = Date.now();
     const active = providers.filter((p) => (this.providerCooldownUntil[p.name] ?? 0) <= now);
     if (active.length === 0) return null;
@@ -268,6 +239,36 @@ export class TranslatorService {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * 分阶段选择翻译源：
+   * 1) 国内不用翻墙即可直连的免费源先并发竞速（Edge 翻译 / 腾讯 TranSmart）；
+   * 2) 都不可用时才尝试通常需要代理的 Google；
+   * 3) 仍失败则由调用方走 MyMemory 兜底。
+   * 连续失败的源冷却 3 分钟，避免每个批次都白等超时。
+   */
+  private async translateBatchFast(texts: string[], targetLang: string): Promise<string[] | null> {
+    const edge = {
+      name: 'edge',
+      run: (s: AbortSignal) => this.translateBatchEdge(texts, targetLang, s),
+    };
+    const transmart = {
+      name: 'transmart',
+      run: (s: AbortSignal) => this.translateBatchTransmart(texts, targetLang, s),
+    };
+    const google = {
+      name: 'google',
+      run: (s: AbortSignal) => this.translateBatchGoogle(texts, targetLang, s),
+    };
+
+    // 第一梯队：国内无需翻墙的免费源（到中文优先 Edge；中文→英文 Edge 不支持，只留 TranSmart）
+    const domestic = targetLang === 'zh-CN' ? [edge, transmart] : [transmart];
+    const first = await this.raceProviders(domestic, texts);
+    if (first) return first;
+
+    // 第二梯队：需要代理/翻墙的 Google（有 VPN 时仍然可用）
+    return this.raceProviders([google], texts);
   }
 
   private async translateSingleMyMemory(
