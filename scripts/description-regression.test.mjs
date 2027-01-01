@@ -154,3 +154,37 @@ test('summarizeDescription caps plain long text', () => {
   assert.ok(out.length <= 601, String(out.length));
   assert.ok(out.endsWith('…'));
 });
+
+test('summarizeDescription keeps numbered lists inside the purpose section', () => {
+  const raw = [
+    '【干什么的】',
+    '1. 把游戏里所有女性角色服装替换成比基尼',
+    '2. 统一为标准女性体型',
+    '',
+    '【怎么装】',
+    '解压进 mods',
+  ].join(String.fromCharCode(10));
+  const out = summarizeDescription(raw);
+  assert.ok(out.includes('替换成比基尼'));
+  assert.ok(out.includes('统一为标准女性体型'));
+  assert.ok(!out.includes('怎么装'));
+});
+
+test('summarizeDescription cuts at a colon-style install heading', () => {
+  const raw = [
+    '这是一段没有小标题的说明，讲的是这个 mod 会替换角色服装。',
+    '',
+    '安装方法：',
+    '解压到 mods',
+  ].join(String.fromCharCode(10));
+  const out = summarizeDescription(raw);
+  assert.ok(out.includes('替换角色服装'));
+  assert.ok(!out.includes('安装方法'));
+  assert.ok(!out.includes('解压到 mods'));
+});
+
+test('isDescriptionFileName does not match unrelated ascii prefixes', () => {
+  assert.equal(isDescriptionFileName('aboutus.txt'), false);
+  assert.equal(isDescriptionFileName('about_us.txt'), true);
+  assert.equal(isDescriptionFileName('说明文档.txt'), true);
+});

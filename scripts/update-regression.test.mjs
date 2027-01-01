@@ -115,3 +115,31 @@ test('compareVersions handles v-prefix and numeric ordering', () => {
   assert.ok(compareVersions('1.1.0', '1.1.1') < 0);
   assert.ok(compareVersions('2.0', '1.99.99') > 0);
 });
+
+test('Atom fallback skips prerelease tags', () => {
+  const stub = path.join(root, 'electron-stub.cjs');
+  fs.writeFileSync(stub, 'module.exports = { shell: { openPath: async () => "" } };');
+  const out = path.join(root, 'appUpdater.test.cjs');
+  buildSync({
+    entryPoints: ['electron/services/appUpdater.ts'],
+    outfile: out,
+    platform: 'node',
+    bundle: true,
+    alias: { electron: stub },
+  });
+  const { AppUpdater } = require(out);
+  const updater = new AppUpdater({
+    userDataDir: fs.mkdtempSync(path.join(root, 'upd-')),
+    currentVersion: '1.0.0',
+  });
+  const entry = (tag) => `<entry><link rel="alternate" href="https://github.com/x/y/releases/tag/${tag}"/><title>${tag}</title><updated>2026-01-01T00:00:00Z</updated><content type="html">notes</content></entry>`;
+  const xml = `<feed>${entry('v1.2.0-beta.1')}${entry('v1.1.0')}</feed>`;
+  const base = {
+    currentVersion: '1.0.0', latestVersion: '', hasUpdate: false, tagName: '', releaseName: '',
+    releaseNotes: '', publishedAt: '', htmlUrl: '', repo: 'x/y', checkedAt: '',
+  };
+  const info = updater.buildFromAtom(xml, base, 'x/y');
+  assert.ok(info);
+  assert.equal(info.latestVersion, '1.1.0');
+  assert.equal(info.tagName, 'v1.1.0');
+});

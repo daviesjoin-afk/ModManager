@@ -77,7 +77,13 @@ export function isDescriptionFileName(name: string): boolean {
   if (ext && !TEXT_EXTENSIONS.has(ext)) return false;
   const base = normalizeNameKey(name);
   if (!base) return false;
-  return NAME_KEYWORDS.some((key) => base === key || base.startsWith(key));
+  return NAME_KEYWORDS.some((key) => {
+    if (base === key) return true;
+    if (!base.startsWith(key)) return false;
+    const next = base.charAt(key.length);
+    // 英文关键词后面必须是非字母（readme_zh / about-us 允许；aboutus 不算）
+    return /^[a-z]/.test(key) ? !/[a-z]/.test(next) : true;
+  });
 }
 
 /** 带编码嗅探的文本解码：UTF-8 BOM → UTF-16 → 严格 UTF-8 → GB18030 → latin1 兜底 */
@@ -155,9 +161,12 @@ function splitDescriptionSections(text: string): DescriptionSection[] {
     const line = rawLine.trim();
     const bracket = line.match(/^【([^】]{1,24})】\s*(.*)$/) ?? line.match(/^\[([^\]]{1,24})\]\s*(.*)$/);
     const markdown = !bracket ? line.match(/^#{1,4}\s+(.{1,40})$/) : null;
-    const numbered = !bracket && !markdown ? line.match(/^(?:[一二三四五六七八九十]+[、.．]|\d+[、.．)])\s*(.{1,24})$/) : null;
-    const title = bracket?.[1] ?? markdown?.[1] ?? numbered?.[1];
-    if (title && (bracket || markdown || numbered)) {
+    // 纯冒号结尾的小标题（如「安装方法：」）仅当命中安装/卸载/更新日志类关键词时才分节，
+    // 避免把正文里的「特点：」「功能：」或编号列表误切成新小节
+    const colonLine = !bracket && !markdown ? line.match(/^([^：:\n]{1,16})[：:]\s*$/) : null;
+    const colon = colonLine && DROP_SECTION_RE.test(colonLine[1]) ? colonLine : null;
+    const title = bracket?.[1] ?? markdown?.[1] ?? colon?.[1];
+    if (title) {
       const rest = bracket?.[2]?.trim() ?? '';
       sections.push({ header: title.trim(), body: rest ? [rest] : [] });
       continue;
@@ -199,7 +208,11 @@ export function summarizeDescription(raw: string): string {
 
   const sections = splitDescriptionSections(text);
   const keepSections = sections.filter(
-    (s) => s.header && KEEP_SECTION_RE.test(s.header) && !DROP_SECTION_RE.test(s.header)
+    (s) =>
+      s.header &&
+      KEEP_SECTION_RE.test(s.header) &&
+      !DROP_SECTION_RE.test(s.header) &&
+      s.body.join('\n').trim().length > 0
   );
   const dropIndex = sections.findIndex((s) => s.header && DROP_SECTION_RE.test(s.header));
 
@@ -210,7 +223,6 @@ export function summarizeDescription(raw: string): string {
       .map((s) => s.body.join('\n'))
       .join('\n')
       .trim();
-    if (!chosen) chosen = keepSections[0].header;
   } else if (dropIndex > 0) {
     chosen = sections
       .slice(0, dropIndex)

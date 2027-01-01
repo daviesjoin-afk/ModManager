@@ -240,14 +240,6 @@ export class AppUpdater {
 
   /** GitHub Releases Atom 源：无 API 频率限制，可在 API 被限流/拦截时兜底 */
   private buildFromAtom(xml: string, base: AppUpdateInfo, repo: string): AppUpdateInfo | null {
-    const entry = xml.match(/<entry>([\s\S]*?)<\/entry>/)?.[1] || '';
-    if (!entry) return null;
-    const link = entry.match(/<link[^>]*href="([^"]*\/releases\/tag\/([^"/]+))"/);
-    const tag = link?.[2];
-    if (!tag) return null;
-    const version = normalizeVersion(decodeURIComponent(tag));
-    if (!version) return null;
-
     const decode = (text: string): string =>
       text
         .replace(/&lt;/g, '<')
@@ -255,32 +247,45 @@ export class AppUpdater {
         .replace(/&quot;/g, '"')
         .replace(/&#39;/g, "'")
         .replace(/&amp;/g, '&');
-    const title = decode(entry.match(/<title[^>]*>([\s\S]*?)<\/title>/)?.[1] || '');
-    const updated = entry.match(/<updated>([^<]+)<\/updated>/)?.[1] || '';
-    const notesHtml = decode(entry.match(/<content[^>]*>([\s\S]*?)<\/content>/)?.[1] || '');
-    const notes = notesHtml
-      .replace(/<[^>]+>/g, '')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim()
-      .slice(0, 1500);
 
-    const setupName = `Star_Modmanager-Setup-${version}.exe`;
-    const portableName = `Star_Modmanager-${version}-Portable.exe`;
-    const assetUrl = (name: string): string =>
-      `https://github.com/${repo}/releases/download/${tag}/${name}`;
+    const entries = Array.from(xml.matchAll(/<entry>([\s\S]*?)<\/entry>/g), (m) => m[1]);
+    for (const entry of entries) {
+      const link = entry.match(/<link[^>]*href="([^"]*\/releases\/tag\/([^"/]+))"/);
+      const tag = link?.[2];
+      if (!tag) continue;
+      const version = normalizeVersion(decodeURIComponent(tag));
+      if (!version) continue;
+      // Atom 源不会像 API 那样过滤 prerelease，这里跳过 v1.2.0-beta.1 这类预发布 tag
+      if (version.includes('-')) continue;
 
-    return {
-      ...base,
-      latestVersion: version,
-      hasUpdate: compareVersions(version, this.currentVersion) > 0,
-      tagName: tag,
-      releaseName: title || `Star_Modmanager ${tag}`,
-      releaseNotes: notes,
-      publishedAt: updated,
-      htmlUrl: `https://github.com/${repo}/releases/tag/${tag}`,
-      setupAsset: { name: setupName, url: assetUrl(setupName), size: 0 },
-      portableAsset: { name: portableName, url: assetUrl(portableName), size: 0 },
-    };
+      const title = decode(entry.match(/<title[^>]*>([\s\S]*?)<\/title>/)?.[1] || '');
+      const updated = entry.match(/<updated>([^<]+)<\/updated>/)?.[1] || '';
+      const notesHtml = decode(entry.match(/<content[^>]*>([\s\S]*?)<\/content>/)?.[1] || '');
+      const notes = notesHtml
+        .replace(/<[^>]+>/g, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
+        .slice(0, 1500);
+
+      const setupName = `Star_Modmanager-Setup-${version}.exe`;
+      const portableName = `Star_Modmanager-${version}-Portable.exe`;
+      const assetUrl = (name: string): string =>
+        `https://github.com/${repo}/releases/download/${tag}/${name}`;
+
+      return {
+        ...base,
+        latestVersion: version,
+        hasUpdate: compareVersions(version, this.currentVersion) > 0,
+        tagName: tag,
+        releaseName: title || `Star_Modmanager ${tag}`,
+        releaseNotes: notes,
+        publishedAt: updated,
+        htmlUrl: `https://github.com/${repo}/releases/tag/${tag}`,
+        setupAsset: { name: setupName, url: assetUrl(setupName), size: 0 },
+        portableAsset: { name: portableName, url: assetUrl(portableName), size: 0 },
+      };
+    }
+    return null;
   }
 
   async check(force = false): Promise<AppUpdateInfo> {
@@ -500,8 +505,12 @@ export class AppUpdater {
       });
       return this.getProgress();
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      this.emitProgress({ phase: 'failed', message: `更新包下载失败：${message}` });
+      if (this.abortController?.signal.aborted) {
+        this.emitProgress({ phase: 'idle', message: '已取消更新包下载' });
+      } else {
+        const message = err instanceof Error ? err.message : String(err);
+        this.emitProgress({ phase: 'failed', message: `更新包下载失败：${message}` });
+      }
       throw err;
     } finally {
       this.downloading = false;
